@@ -56,7 +56,13 @@ sanad key
 
 - **Results:** on 135 test claims it never saw, it gave a verdict on 75, and 69 of those were right (92%). For the other 60 it said "not enough evidence". 74 of its 75 links came from its own search results. It was the best of all our runs.
 - **Needs:** a Mac with 16 GB of memory. It takes 5 GB in Ollama (Q4_K_M), and an answer takes about 20 to 30 seconds on an M5.
-- **Use it:** the Hugging Face files are a LoRA adapter. Join them with Qwen3-8B, convert the result to GGUF, and add it to Ollama as `sanad-qwen3-8b`, with thinking off. Then choose it in Sanad's Settings. The [model card](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft) has the details.
+- **Use it:** download it once (5 GB), then choose it in Sanad's Settings:
+
+```bash
+ollama pull hf.co/yahya-ai10/sanad-qwen3-8b-GGUF:Q4_K_M
+```
+
+The ready file is in [yahya-ai10/sanad-qwen3-8b-GGUF](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-GGUF). Training details and limits are on the [model card](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft).
 
 ## How it works
 
