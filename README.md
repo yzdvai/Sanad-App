@@ -4,6 +4,11 @@
 
 ![The Sanad app with an answer. Each line has a link to its source.](docs/answer.png)
 
+<p>
+<img src="docs/photo.png" width="49%" alt="A photo is added to the question">
+<img src="docs/arabic.png" width="49%" alt="The app in Arabic, in the dark">
+</p>
+
 - **Ask** a question and get a short answer. Every fact links to its source.
 - **Report:** three agents search and read, and one writes.
 - **Read** a PDF, a Word file or a photo. Files stay on your Mac.
