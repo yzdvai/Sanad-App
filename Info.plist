@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Sanad</string><key>CFBundleDisplayName</key><string>Sanad</string>
+<key>CFBundleIdentifier</key><string>app.sanad.mac</string><key>CFBundleExecutable</key><string>Sanad</string><key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string><key>NSHighResolutionCapable</key><true/><key>ATSApplicationFontsPath</key><string>Fonts</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSMicrophoneUsageDescription</key><string>Sanad turns your question into text. Your voice stays on this Mac. يحوّل سند كلامك إلى نص، ويبقى صوتك على هذا الجهاز.</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+</dict></plist>
