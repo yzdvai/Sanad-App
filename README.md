@@ -50,6 +50,14 @@ Without a key, Sanad only searches Wikipedia, and Sabq for Arabic news. Make a f
 sanad key
 ```
 
+### Recommended for the demo: Sanad 8B
+
+**Sanad 8B is our own model, and the one we recommend for the demo:** [yahya-ai10/sanad-qwen3-8b-sft](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft). It is [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B), fine-tuned with SFT and LoRA on 322 reviewed Saudi fact-check investigations.
+
+- **Results:** on 135 test claims it never saw, its verdicts were right 92% of the time, and 74 of its 75 links came from its own search results. It was the best of all our runs.
+- **Needs:** a Mac with 16 GB of memory. It takes 5 GB in Ollama (Q4_K_M), and an answer takes about 20 to 30 seconds on an M5.
+- **Use it:** the Hugging Face files are a LoRA adapter. Join them with Qwen3-8B, convert the result to GGUF, and add it to Ollama as `sanad-qwen3-8b`, with thinking off. Then choose it in Sanad's Settings. The [model card](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft) has the details.
+
 ## How it works
 
 ![The agents at work: Router, Search, Facts, Write](docs/agents.png)
@@ -65,7 +73,7 @@ flowchart LR
 
 Each box is one small job, so a small model can do it. **Check** is plain code, not AI. It looks for wrong numbers, names and dates, and sends the answer back once to be fixed.
 
-The model is Gemma 4 E2B, and [Ollama](https://ollama.com) runs it. The agents are in [`Sources/Agents`](Sources/Agents), one file for each step. The Mac app is in [`Sources/App`](Sources/App).
+The default model is Gemma 4 E2B, and [Ollama](https://ollama.com) runs it. For the demo we use [Sanad 8B](#recommended-for-the-demo-sanad-8b). The agents are in [`Sources/Agents`](Sources/Agents), one file for each step. The Mac app is in [`Sources/App`](Sources/App).
 
 ## Good to know
 
@@ -78,7 +86,7 @@ The model is Gemma 4 E2B, and [Ollama](https://ollama.com) runs it. The agents a
 
 ## بالعربية
 
-سند وكلاء ذكاء اصطناعي يعملون على جهازك، ويجيبون بالمصادر. اسأل سؤالًا، أو اطلب تقريرًا، أو أضف ملفًا أو صورة، أو تحقق من خبر. للتثبيت، الصق السطر أعلاه في Terminal. قد يخطئ سند، فافتح المصادر قبل أن تنشر شيئًا.
+سند وكلاء ذكاء اصطناعي يعملون على جهازك، ويجيبون بالمصادر. اسأل سؤالًا، أو اطلب تقريرًا، أو أضف ملفًا أو صورة، أو تحقق من خبر. للتثبيت، الصق السطر أعلاه في Terminal. للعرض ننصح بنموذجنا [سند 8B](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft)، المدرَّب على تحقيقات سعودية، ويحتاج جهازًا بذاكرة 16 GB. قد يخطئ سند، فافتح المصادر قبل أن تنشر شيئًا.
 
 ## Made by
 
