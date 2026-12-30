@@ -52,10 +52,22 @@ linux() {
         curl -fsSL https://ollama.com/install.sh | sh
     fi
     echo "Installing Sanad."
-    mkdir -p "$bin"
+    mkdir -p "$bin" "$HOME/.local/share/sanad"
     curl -fL --progress-bar -o "$new/sanad" "$files/sanad-linux"
     chmod +x "$new/sanad"
-    mv "$new/sanad" "$bin/sanad"
+    mv "$new/sanad" "$HOME/.local/share/sanad/sanad"
+    # Not every Linux keeps Ollama running, so the command starts it when it is needed.
+    cat > "$bin/sanad" <<'END'
+#!/bin/sh
+up() { curl -fs --noproxy '*' http://127.0.0.1:11434/api/version >/dev/null 2>&1; }
+if ! up; then
+    setsid nohup ollama serve >/dev/null 2>&1 &
+    n=0
+    until up || [ "$n" -ge 30 ]; do sleep 1; n=$((n + 1)); done
+fi
+exec "$HOME/.local/share/sanad/sanad" "$@"
+END
+    chmod +x "$bin/sanad"
     path "$HOME/.profile"
     echo "Done. Open a new terminal and type: sanad"
 }

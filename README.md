@@ -73,7 +73,7 @@ The model is Gemma 4 E2B, and [Ollama](https://ollama.com) runs it. The agents a
 - **What leaves your computer:** your question or search words made from it, place names for the weather, and the main sentence of a file or photo if you ask whether its news is true. They go to Tavily, Wikipedia, Sabq, Open-Meteo or MET Norway, with a link to this page so they know which app is asking. The AI, your files, your voice and your history stay with you.
 - **Not tested yet:** Intel Macs and WSL.
 - **Update:** paste the install line again.
-- **Remove:** delete Sanad from the Applications folder in your home folder, and `~/.local/bin/sanad`.
+- **Remove:** delete Sanad from the Applications folder in your home folder, and `~/.local/bin/sanad`. On Linux, delete `~/.local/bin/sanad` and `~/.local/share/sanad`.
 - **Build it yourself:** `bash build.sh` on a Mac, or `swift build -c release` on Linux.
 
 ## بالعربية
