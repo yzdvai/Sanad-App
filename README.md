@@ -54,7 +54,7 @@ sanad key
 
 **Sanad 8B is our own model, and the one we recommend for the demo:** [yahya-ai10/sanad-qwen3-8b-sft](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft). It is [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B), fine-tuned with SFT and LoRA on 322 reviewed Saudi fact-check investigations.
 
-- **Results:** on 135 test claims it never saw, its verdicts were right 92% of the time, and 74 of its 75 links came from its own search results. It was the best of all our runs.
+- **Results:** on 135 test claims it never saw, it gave a verdict on 75, and 69 of those were right (92%). For the other 60 it said "not enough evidence". 74 of its 75 links came from its own search results. It was the best of all our runs.
 - **Needs:** a Mac with 16 GB of memory. It takes 5 GB in Ollama (Q4_K_M), and an answer takes about 20 to 30 seconds on an M5.
 - **Use it:** the Hugging Face files are a LoRA adapter. Join them with Qwen3-8B, convert the result to GGUF, and add it to Ollama as `sanad-qwen3-8b`, with thinking off. Then choose it in Sanad's Settings. The [model card](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft) has the details.
 
