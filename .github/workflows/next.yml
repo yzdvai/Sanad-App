@@ -5,47 +5,48 @@ on:
     branches: [v1.1]
 permissions:
   contents: read
+concurrency:
+  group: next
+  cancel-in-progress: true
 jobs:
-  engine:
+  app:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - id: kept
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
-          path: engine/sanad-engine
+          path: |
+            engine/sanad-engine
+            engine/LICENSE-llama.cpp.txt
           key: engine-mac-${{ hashFiles('engine/CMakeLists.txt', 'engine/main.cpp', 'engine/build.sh') }}
-      - if: steps.kept.outputs.cache-hit != 'true'
-        run: time bash engine/build.sh
-      - run: |
-          ls -l engine; otool -L engine/sanad-engine; vtool -show-build engine/sanad-engine
-          echo "small: $(gzip -9 -c engine/sanad-engine | wc -c)"
+      - run: bash build.sh zip && ls -l Sanad.zip engine
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-mac
-          path: engine/sanad-engine
-  # What this Mac can do with it: on its graphics chip, and on its processor.
-  try:
-    needs: engine
+          name: Sanad
+          path: Sanad.zip
+      - name: A picture of every screen
+        run: bash tests/pictures.sh "$PWD/pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
+  # As a person uses it: the app's own command downloads the model and answers.
+  ask:
+    needs: app
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: engine-mac
-          path: engine
+          name: Sanad
       - run: |
-          chmod +x engine/sanad-engine
           sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sw_vers
-          engine/sanad-engine --list-devices || true
-          curl -fsSL -o small.gguf https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf
-          for layers in 99 0; do
-            (sleep 400 | engine/sanad-engine -m small.gguf --host 127.0.0.1 --port 9400 -c 4096 -np 1 -ngl $layers --jinja --no-webui --cache-ram 0 > log-$layers.txt 2>&1; echo "ended with $?" >> log-$layers.txt) &
-            for i in $(seq 90); do curl -s -m 1 http://127.0.0.1:9400/health | grep -q '"ok"' && break; sleep 1; done
-            echo "=== layers on the graphics chip: $layers, ready after $i s"
-            curl -s -m 200 http://127.0.0.1:9400/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"What is the capital of Saudi Arabia? Answer in one sentence."}],"max_tokens":60,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}' || true
-            echo; ps -axo rss,command | grep "[s]anad-engine -m" || echo "the engine is gone"
-            pkill -f "sanad-engine -m" || true; sleep 2; tail -25 log-$layers.txt | cut -c1-220
-          done
+          ditto -x -k Sanad.zip . && codesign --verify --deep --strict Sanad.app && ls -lR Sanad.app/Contents | head -40
+          time Sanad.app/Contents/MacOS/Sanad terminal "What is 15% of 240?" | tee answer.txt
+          grep -q 36 answer.txt
+          time Sanad.app/Contents/MacOS/Sanad terminal "When did the Riyadh Metro open to the public?" | tee answer.txt
+          grep -q 2024 answer.txt

@@ -6,7 +6,6 @@ struct Home: View {
     /// A file is being held over the window.
     let over: Bool
     @Environment(Store.self) private var store
-    @Kept private var picking = false
     var body: some View {
         @Bindable var store = store
         GeometryReader { space in
@@ -16,7 +15,6 @@ struct Home: View {
             VStack(spacing: 0) {
                 LogoView(width: logo * 749 / 503).padding(.top, top).padding(.bottom, 34)
                 box
-                if store.technical { choices.padding(.top, 14) }
                 VStack(spacing: 0) { below }.padding(.top, 18)
                 Spacer(minLength: 0)
             }.frame(maxWidth: 680).padding(.horizontal, 36).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -31,8 +29,7 @@ struct Home: View {
         case .wait: Two("One moment", "لحظة")
         case .off:
             store.file == nil && store.reading == nil
-                ? Two("Ask, or check a claim", "اسأل، أو تحقق من خبر")
-                : Two("Ask about it, or press return for a summary", "اسأل عنه، أو اضغط إدخال للملخص")
+                ? Two("Ask, check a claim, or paste a link", "اسأل، أو تحقق من خبر، أو ألصق رابطًا") : Two("Ask about it", "اسأل عنه")
         }
     }
     private var box: some View {
@@ -82,51 +79,24 @@ struct Home: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.gold, lineWidth: 3).opacity(over ? 1 : 0))
             .animation(.easeOut(duration: 0.15), value: over)
     }
-    /// Technical: which way, and which model.
-    private var choices: some View {
-        @Bindable var store = store
-        return HStack {
-            Choices(
-                items: [
-                    (Way?.none, Two("Auto", "تلقائي")), (.fact, Two("Fact finding", "بحث عن حقيقة")), (.report, Two("Report", "تقرير"))
-                ], value: $store.way)
-            Spacer()
-            Button {
-                picking.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Text(verbatim: store.model).font(.plex(14, .medium)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).opacity(0.7)
-                }.padding(.horizontal, 15).frame(maxWidth: 240).fixedSize(horizontal: true, vertical: false).frame(height: 37)
-            }
-            .buttonStyle(Key(kind: .window)).disabled(store.models.isEmpty).accessibilityLabel(
-                "\(Two("Model", "النموذج")[store.lang]): \(store.model)"
-            )
-            .pop($picking, .bottom) {
-                VStack(spacing: 0) {
-                    ForEach(store.models, id: \.self) { name in
-                        Pick(on: name == store.model, title: name) {
-                            store.model = name; picking = false
-                        }
-                    }
-                }.padding(.horizontal, 24).padding(.vertical, 10).frame(width: 270).on(.sheet)
-            }
-        }
-    }
     /// One thing at a time: what is still missing, a file that can't be read, or the same question from before.
     @ViewBuilder private var below: some View {
         if let bad = store.bad {
             Words(bad, size: 14).foregroundStyle(Palette.window.soft)
         } else if let why = store.mic.bad {
             MicTrouble(why: why)
-        } else if store.checked && !store.ready4 {
+        } else if !store.able || store.loading != nil {
             ModelButton()
+        } else if store.material, store.reading == nil {
+            // What to do with a file, a link or a long text. A question about it can be typed too.
+            HStack(spacing: 12) {
+                LineButton(Two("Summarize", "لخّص")) { store.send(.sum) }
+                LineButton(Two("Check the claims", "تحقق مما فيه")) { store.send(.claims) }
+            }
         } else if let part = store.hearing {
             VStack(spacing: 2) {
                 Loading(part: part); Words(Two("Getting the mic ready", "يجهّز الميكروفون"), size: 14).foregroundStyle(Palette.window.soft)
             }
-        } else if store.checked && !Keys.saved && store.file == nil && store.text.isEmpty {
-            LineButton(Two("Add a search key", "أضف مفتاح البحث")) { store.go(.settings) }
         } else {
             let known =
                 store.file == nil && store.text.trimmingCharacters(in: .whitespaces).count > 3 ? store.find(store.text, most: 2) : []
@@ -170,7 +140,7 @@ private struct Speak: View {
                 case .on: Bars(mic: store.mic)
                 }
             }.frame(width: 38, height: 42)
-        }.buttonStyle(Key(kind: mode == .on ? .gold : .plain, radius: 13)).disabled(store.hearing != nil || !store.ollama)
+        }.buttonStyle(Key(kind: mode == .on ? .gold : .plain, radius: 13)).disabled(store.hearing != nil)
             .help((mode == .off ? Two("Speak your question. It stops when you do.", "قل سؤالك. يتوقف حين تتوقف.") : name)[lang])
             .accessibilityLabel(name[lang])
             .pop($store.offering, .bottom) {
@@ -194,9 +164,6 @@ struct MicTrouble: View {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
                 }
             }
-            if why == .old {
-                LineButton(Two("Update Ollama", "حدّث Ollama")) { NSWorkspace.shared.open(URL(string: "https://ollama.com/download/mac")!) }
-            }
         }
     }
     private var says: Two {
@@ -204,8 +171,7 @@ struct MicTrouble: View {
         case .closed: Two("Allow Sanad to use the microphone, then try again", "اسمح لسند باستخدام الميكروفون، ثم حاول مرة أخرى")
         case .missing: Two("No microphone found", "لا يوجد ميكروفون")
         case .quiet: Two("Sanad heard nothing. Press the mic and speak", "لم يسمع سند شيئًا. اضغط الميكروفون وتحدث")
-        case .server: Two("Open Ollama, then try again", "افتح Ollama، ثم حاول مرة أخرى")
-        case .old: Two("The mic needs a newer Ollama", "يحتاج الميكروفون إصدارًا أحدث من Ollama")
+        case .full: Two("There is no space left on this Mac", "لا توجد مساحة كافية على هذا الجهاز")
         case .download: Two("The download stopped. Try again", "توقف التنزيل. حاول مرة أخرى")
         case .broken: Two("The mic did not work. Try again", "لم يعمل الميكروفون. حاول مرة أخرى")
         }
@@ -220,24 +186,22 @@ struct Loading: View {
         }.frame(height: 40)
     }
 }
-/// Gets the one thing that is missing: Ollama, or the model.
+/// Gets the one thing that is missing: the model.
 struct ModelButton: View {
     @Environment(Store.self) private var store
     @Environment(\.palette) private var c
     var body: some View {
-        let best = Brain.list[0]
-        if let part = store.loading {
-            Loading(part: part)
-        } else if !store.ollama {
-            LineButton(Two("Get Ollama, it runs the AI", "احصل على Ollama لتشغيل الذكاء")) {
-                NSWorkspace.shared.open(URL(string: "https://ollama.com/download/mac")!)
+        let best = Brain.best
+        VStack(spacing: 6) {
+            if let now = store.loading {
+                HStack(spacing: 12) {
+                    Loading(part: now.part); Act("pause.fill", help: Two("Pause", "إيقاف مؤقت")) { store.pause() }
+                }
+                Words(Two("Downloading \(now.name), once", "ينزّل \(now.name)، مرة واحدة"), size: 14).foregroundStyle(c.soft)
+            } else {
+                if let why = store.loadTrouble { Words(why.title, size: 14).foregroundStyle(c.soft).padding(.bottom, 6) }
+                LineButton(Two("Download the AI model, \(best.size)", "نزّل نموذج الذكاء، \(best.size)")) { store.download(best.name) }
             }
-        } else {
-            LineButton(
-                store.loadTrouble
-                    ? Two("Download stopped. Try again", "توقف التنزيل. حاول مرة أخرى")
-                    : Two("Download the AI model, \(best.size)", "نزّل نموذج الذكاء، \(best.size)")
-            ) { store.download(best.name) }
         }
     }
 }

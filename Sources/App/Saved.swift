@@ -29,8 +29,8 @@ struct Source: Codable, Hashable {
     var title: Two, place: Two, date: String, url: String?
     var link: URL? { url.flatMap(URL.init).flatMap { ["http", "https", "file"].contains($0.scheme) ? $0 : nil } }
 }
-/// One line of an answer. `quote` is the exact line in its source, and `part` its heading in a report.
-struct Point: Codable, Hashable { var text: Two, from: Int, quote: Two?, part: String? }
+/// One line of an answer. `quote` is the exact line in its source, `part` its heading, and `tone` the verdict on that heading when it is a claim. A line without a source has 0.
+struct Point: Codable, Hashable { var text: Two, from: Int, quote: Two?, part: String?, tone: Tone? }
 struct Step: Codable, Hashable {
     var role: String, start: Double, end: Double, tokens: Int, model: String
     var says: Two?, rating: Rating?, name: String?
@@ -44,6 +44,10 @@ struct Report: Codable, Identifiable, Hashable {
     var id: String, ask: Ask, at: Double, flow: String, steps: [Step]
     var verdict: Two, tone: Tone, grade: Int, summary: Two, points: [Point], sources: [Source], topic: String
     var sample: Bool?, lang: String?, limited: Bool?, file: String?
+    /// How many pages were read, and how many sites agree on the answer.
+    var read: Int?, agree: Int?
+    /// The answer that this one goes on from.
+    var parent: String?
     var kind: String?, workflow: String?, rating: Rating?, note: String?, tags: [String]?
     var way: Way { Way(rawValue: flow) ?? (kind == "news" ? .report : .fact) }
     var date: Date { Date(timeIntervalSince1970: at / 1000) }

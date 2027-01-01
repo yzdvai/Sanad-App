@@ -156,6 +156,13 @@ enum Say {
     static func parts(_ n: Int) -> Two {
         Two("\(n) part\(n == 1 ? "" : "s")", n == 1 ? "جزء واحد" : n == 2 ? "جزآن" : "\(number(n).ar) أجزاء")
     }
+    static func verdict(_ tone: Tone) -> Two {
+        switch tone {
+        case .yes: Two("True", "صحيح")
+        case .no: Two("False", "غير صحيح")
+        default: Two("Not confirmed", "غير مؤكد")
+        }
+    }
     static func facts(_ n: Int) -> Two {
         Two("\(n) fact\(n == 1 ? "" : "s")", n == 1 ? "حقيقة واحدة" : n == 2 ? "حقيقتان" : "\(number(n).ar) حقائق")
     }

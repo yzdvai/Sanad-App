@@ -1,4 +1,4 @@
-// The internet: web search with your own Tavily key, Sabq and Wikipedia without one, and a weather forecast.
+// The internet: a free web search, two Saudi newspapers, Wikipedia, your own Tavily key if you have one, and a weather forecast.
 import Foundation
 
 #if canImport(Security)
@@ -9,12 +9,17 @@ import Foundation
 
 enum Web {
     /// A page that was found. `text` is the part of it that is closest to the question.
-    struct Page: Sendable { var n = 0; var title: String, text: String, url: String, site: String, date: String, score: Double }
+    struct Page: Sendable {
+        var n = 0
+        var title: String, text: String, url: String, site: String, date: String, score: Double
+        /// Which question, or which heading, it was found for.
+        var part = 0
+    }
 
     private static let net: URLSession = {
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.timeoutIntervalForResource = 25
         // The weather service and Wikipedia ask every app for a contact link.
-        c.httpAdditionalHeaders = ["User-Agent": "Sanad-App/1.0 (+https://github.com/yzdvai/Sanad-App)"]
+        c.httpAdditionalHeaders = ["User-Agent": "Sanad-App/1.1 (+https://github.com/yzdvai/Sanad-App)"]
         return URLSession(configuration: c)
     }()
     /// Posts, videos and free hosting: mostly noise, and copies of real newsrooms. The last two write their pages by machine.
@@ -39,8 +44,19 @@ enum Web {
         "thehindu.com", "hindustantimes.com", "indiatimes.com", "thenationalnews.com", "gulfnews.com", "khaleejtimes.com", "elpais.com",
         "lemonde.fr", "straitstimes.com", "japantimes.co.jp", "independent.ie", "agbi.com", "asharqbusiness.com", "mubasher.info",
         "goal.com", "espn.com", "skysports.com", "kooora.com", "yallakora.com", "365scores.com", "spl.com.sa", "the-afc.com", "uefa.com",
-        "formula1.com"
+        "formula1.com", "ajel.sa", "misbar.com", "fatabyyano.net", "norumors.net", "factcheck.afp.com", "snopes.com", "politifact.com",
+        "fullfact.org", "guinnessworldrecords.com", "worldbank.org", "imf.org", "railwaygazette.com", "meed.com", "worldometers.info"
     ]
+    /// Sites whose work is to check news.
+    static func checks(_ site: String) -> Bool {
+        ["misbar.com", "fatabyyano.net", "norumors.net", "factcheck.afp.com", "snopes.com", "politifact.com", "fullfact.org"].contains {
+            site == $0 || site.hasSuffix("." + $0)
+        }
+    }
+    /// Official sites speak for themselves, so one of them is enough.
+    static func official(_ site: String) -> Bool {
+        [".gov", ".gov.sa", ".int"].contains(where: site.hasSuffix) || ["fifa.com", "the-afc.com", "olympics.com", "un.org"].contains(site)
+    }
     static func good(_ site: String) -> Bool {
         if [".gov", ".gov.sa", ".edu", ".edu.sa"].contains(where: site.hasSuffix) { return true }
         // arabic.cnn.com counts as cnn.com
@@ -63,7 +79,7 @@ enum Web {
     private static func get(_ link: String, _ query: [(String, String)] = []) async throws -> Data {
         var parts = URLComponents(string: link)
         if !query.isEmpty { parts?.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
-        guard var url = parts?.url else { throw URLError(.badURL) }
+        guard let url = parts?.url else { throw URLError(.badURL) }
         let (data, answer) = try await net.data(from: url)
         guard (answer as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000 else { throw URLError(.badServerResponse) }
         return data
@@ -116,11 +132,9 @@ enum Web {
             // First the part that was found, then the whole page.
             let text = clean((a["content"] as? String ?? "") + "\n" + String((a["raw_content"] as? String ?? "").prefix(60_000)))
             guard text.count > 60 else { return nil }
-            // An old page can come with a new date. Its link often tells the real one.
-            let told = (a["published_date"] as? String).flatMap(stamp.date(from:)).map(days.string(from:)) ?? "", real = dated(url),
-                date = told.isEmpty ? real.day : !real.last.isEmpty && real.last < told ? real.last : told
             return Page(
-                title: clean(title).replacingOccurrences(of: "\n", with: " "), text: text, url: url, site: site, date: date,
+                title: clean(title).replacingOccurrences(of: "\n", with: " "), text: text, url: url, site: site,
+                date: real((a["published_date"] as? String).flatMap(stamp.date(from:)).map(days.string(from:)) ?? "", url),
                 score: (a["score"] as? NSNumber)?.doubleValue ?? 0)
         }
     }
@@ -139,6 +153,10 @@ enum Web {
         guard url.hasPrefix("http"), let host = URL(string: url)?.host?.lowercased() else { return nil }
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         return skip.contains(where: { site == $0 || site.hasSuffix("." + $0) }) ? nil : site
+    }
+    /// An old page can come with a new date. Its link often tells the real one.
+    private static func real(_ told: String, _ url: String) -> String {
+        let link = dated(url); return told.isEmpty ? link.day : !link.last.isEmpty && link.last < told ? link.last : told
     }
     /// Some links carry their date: /2026/12/27/. Others only a month or a year, and then `last` is the last day it can be.
     static func dated(_ url: String) -> (day: String, last: String) {
@@ -170,14 +188,56 @@ enum Web {
 
     // MARK: Free sources
 
-    /// Sabq and Wikipedia. No key and nothing to pay, but they find less, and only Sabq has news. Slow sites are not waited for.
-    static func free(_ phrases: [String], recent: Int?, within limit: Double = 9) async throws -> [Page] {
-        let days = recent.flatMap { $0 < year ? $0 : nil }
-        var jobs: [@Sendable () async -> [Page]?] = [], found: [Page] = [], failed = 0
-        for p in phrases.prefix(2) {
-            if p.isArabic { jobs.append { try? await sabq(p) } }
-            if days == nil { jobs.append { try? await wikipedia(p) } }
+    /// Parallel's tools are free and need no key. They answer with a list of pages.
+    private static func parallel(_ tool: String, _ given: [String: Any]) async throws -> [[String: Any]] {
+        var r = URLRequest(url: URL(string: "https://mcp.parallel.ai/mcp")!); r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        r.httpBody = try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": tool, "arguments": given]
+        ])
+        let (data, answer) = try await net.data(for: r)
+        // The list is JSON, sometimes after the word "data:".
+        let text = String(decoding: data, as: UTF8.self)
+        guard (answer as? HTTPURLResponse)?.statusCode == 200, let from = text.firstIndex(of: "{"), let to = text.lastIndex(of: "}"),
+            let all = (try? JSONSerialization.jsonObject(with: Data(text[from...to].utf8))) as? [String: Any],
+            let result = all["result"] as? [String: Any], result["isError"] as? Bool != true,
+            let found = (result["structuredContent"] as? [String: Any])?["results"] as? [[String: Any]]
+        else { throw URLError(.badServerResponse) }
+        return found
+    }
+    /// The whole web, without a key. It gets the question, and two or three short searches in both languages.
+    static func open(_ aim: String, _ phrases: [String]) async throws -> [Page] {
+        let some = phrases.map { Match.cut($0, 9).replacingOccurrences(of: " …", with: "") }.filter { $0.count > 2 },
+            name = ([aim] + some).joined(separator: "|")
+        if let old = await kept.find(name) { return old }
+        let found = try await parallel(
+            "web_search", ["objective": String(aim.prefix(600)), "search_queries": some.isEmpty ? [String(aim.prefix(90))] : some])
+        let pages = found.enumerated().compactMap { i, a -> Page? in
+            guard let url = a["url"] as? String, let site = site(url) else { return nil }
+            let text = clean((a["excerpts"] as? [String] ?? []).joined(separator: "\n")), title = clean(a["title"] as? String ?? "")
+            guard text.count > 60 else { return nil }
+            return Page(
+                title: (title.isEmpty ? site : title).replacingOccurrences(of: "\n", with: " "), text: text, url: url, site: site,
+                date: real(String((a["publish_date"] as? String ?? "").prefix(10)), url), score: 0.85 - 0.03 * Double(i))
         }
+        await kept.keep(name, pages); return pages
+    }
+    /// Sabq and Ajel: two Saudi newspapers that answer apps. Slow ones are not waited for.
+    static func papers(_ phrases: [String], within limit: Double = 5) async -> [Page] {
+        await first(phrases.filter(\.isArabic).prefix(2).flatMap { p in [{ try? await sabq(p) }, { try? await ajel(p) }] }, limit).pages
+    }
+    /// When the free search does not answer: the newspapers and Wikipedia.
+    static func spare(_ phrases: [String]) async throws -> [Page] {
+        var jobs: [@Sendable () async -> [Page]?] = phrases.prefix(2).map { p in { try? await wikipedia(p) } }
+        jobs += phrases.filter(\.isArabic).prefix(1).flatMap { p in [{ try? await sabq(p) }, { try? await ajel(p) }] }
+        let (found, failed) = await first(jobs, 9)
+        // Not one site answered: the internet is off.
+        if !jobs.isEmpty, failed == jobs.count { throw Trouble.offline }
+        return found
+    }
+    private static func first(_ jobs: [@Sendable () async -> [Page]?], _ limit: Double) async -> (pages: [Page], failed: Int) {
+        var found: [Page] = [], failed = 0
         await withTaskGroup(of: (late: Bool, pages: [Page]?).self) { group in
             for job in jobs { group.addTask { (false, await job()) } }
             group.addTask {
@@ -189,10 +249,7 @@ enum Web {
             }
             group.cancelAll()
         }
-        // Not one site answered: the internet is off.
-        if !jobs.isEmpty, failed == jobs.count { throw Trouble.offline }
-        guard let days else { return found }
-        return found.filter { p in Self.days.date(from: p.date).map { Date().timeIntervalSince($0) < Double(days + 1) * 86400 } ?? true }
+        return (found, failed)
     }
     /// The words that matter in a phrase. A news feed knows no "latest" or "today": all of it is.
     private static func keys(_ phrase: String) -> [String] {
@@ -207,21 +264,22 @@ enum Web {
         }
     }
     /// Sabq's own search for assistants. Its rules allow short quotes with its name and a link, and no training.
-    static func sabq(_ phrase: String) async throws -> [Page] {
-        // It finds words that stand together, so a few words find more than many.
+    private static func sabq(_ phrase: String) async throws -> [Page] { try await paper("https://api.sabq.org/api/newsroom/v1/search", "sabq.org", phrase) }
+    /// Ajel's search for assistants. Its licence allows summaries with its name and a link.
+    private static func ajel(_ phrase: String) async throws -> [Page] { try await paper("https://ajel.sa/api/agents/v1/search", "ajel.sa", phrase) }
+    private static func paper(_ link: String, _ site: String, _ phrase: String) async throws -> [Page] {
+        // They find words that stand together, so a few words find more than many.
         let words = keys(phrase)
-        for n in [3, 2, 1] where n <= max(1, words.count) && (n > 1 || words.count == 1) {
-            let found = try await json(
-                "https://api.sabq.org/api/newsroom/v1/search",
-                [("lang", "ar"), ("limit", "8"), ("q", words.prefix(n).joined(separator: " "))])
+        for n in [3, 2] where n <= words.count {
+            let found = try await json(link, [("lang", "ar"), ("limit", "6"), ("q", words.prefix(n).joined(separator: " "))])
             var seen = Set<String>()
             let pages = (found["items"] as? [[String: Any]] ?? []).compactMap { a -> Page? in
                 guard let title = a["title"] as? String, let url = a["url"] as? String, url.hasPrefix("https://"),
                     let text = a["summary"] as? String, text.count > 40, seen.insert(title).inserted
                 else { return nil }
                 return Page(
-                    title: title, text: text, url: url, site: "sabq.org", date: String((a["publishedAt"] as? String ?? "").prefix(10)),
-                    score: 0.75)
+                    title: clean(title), text: clean(text), url: url, site: site, date: String((a["publishedAt"] as? String ?? "").prefix(10)),
+                    score: 0.6)
             }
             if !pages.isEmpty { return pages }
         }
@@ -289,6 +347,28 @@ enum Web {
             t.replaceSubrange(r, with: n.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? " ")
         }
         return t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: A link
+
+    /// The words of a page that a person gave. A page that lets no app in is read through the free search.
+    static func page(_ url: URL) async throws -> (title: String, text: String) {
+        var r = URLRequest(url: url); r.setValue("text/html,application/xhtml+xml,text/plain", forHTTPHeaderField: "Accept")
+        if let (data, answer) = try? await net.data(for: r), (answer as? HTTPURLResponse)?.statusCode == 200, data.count < 8_000_000 {
+            let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self), text = Paper.page(html)
+            let title = html.range(of: "<title[^>]*>[^<]+", options: [.regularExpression, .caseInsensitive]).map {
+                plain(String(html[$0].drop { $0 != ">" }.dropFirst()))
+            }
+            if text.split(whereSeparator: \.isWhitespace).count > 60 { return (title ?? url.host ?? "", text) }
+        }
+        try Task.checkCancellation()
+        let found: [[String: Any]]
+        do { found = try await parallel("web_fetch", ["urls": [url.absoluteString], "full_content": true]) } catch let why as URLError {
+            throw why.code == .badServerResponse ? Paper.Bad.empty : Trouble.offline
+        }
+        let text = clean(found.first?["full_content"] as? String ?? (found.first?["excerpts"] as? [String] ?? []).joined(separator: "\n"))
+        guard text.split(whereSeparator: \.isWhitespace).count > 30 else { throw Paper.Bad.empty }
+        return (clean(found.first?["title"] as? String ?? url.host ?? ""), text)
     }
 
     // MARK: Weather

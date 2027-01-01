@@ -1,8 +1,12 @@
-// The Router reads the request, picks the way to work, and writes the search words.
+// Reads the request: what kind it is, what it asks for, and what to search.
 import Foundation
 
 extension Flow {
-    struct Route { var way = Way.fact, claim = false, place = "", ahead = 0, searches: [String] = [] }
+    struct Route {
+        var way = Way.fact, claim = false, place = "", ahead = 0, searches: [String] = []
+        /// The questions in it, when it asks more than one.
+        var parts: [String] = []
+    }
     static let rules = """
         You decide how to handle a request. Don't answer it.
         kind: "report" if they want an overview, a summary, a comparison or the latest news about a topic. "fact" if they want one answer. "claim" if it says that something happened or is true, like "Al Ahli signed a new player" or "Water is free in Paris", and is not a question or a request. "talk" if it is small talk.
@@ -11,11 +15,12 @@ extension Flow {
         weather_days: how many days from today the forecast is for. Today is 0, tomorrow is 1.
         search_english: what to type in a search engine to find the answer, in English, 3 to 8 words. Fix spelling mistakes. If they ask about the last, the latest or the current one, add the year.
         search_arabic: the same in Arabic.
+        parts: most requests ask one thing, and then this list is empty. Only if the request asks two or three different things, like "when did it open and what does it cost", write each as its own full question.
         """
     static let fields = [
         ("kind", Form.one(["fact", "report", "claim", "talk"])), ("time", Form.one(["today", "week", "future", "any"])),
         ("weather_place", Form.text(40)), ("weather_days", Form.number(Array(0...8))), ("search_english", Form.text(90)),
-        ("search_arabic", Form.text(90))
+        ("search_arabic", Form.text(90)), ("parts", Form.list(Form.text(160), 0, 3))
     ]
     /// Loads the model and lets it read the Router's rules while the person is still typing, so the first step starts at once.
     static func warm(_ tag: String) async {
@@ -25,7 +30,7 @@ extension Flow {
     func route(_ words: Request, _ meter: Meter) async throws -> Route {
         // A long text that someone pasted: the first part says what it is about.
         let a = try await fill(
-            Self.rules, Match.cut(question, 250) + (file.map { "\n(They added a file: \($0.name))" } ?? ""), Self.fields, 200, meter)
+            Self.rules, Match.cut(question, 250) + (file.map { "\n(They added a file: \($0.name))" } ?? ""), Self.fields, 260, meter)
         var r = Route()
         // "The death of …" is news to check, not a topic.
         let death = !words.asks && !words.report && Self.dies(question)
@@ -33,9 +38,8 @@ extension Flow {
         let unsure = question.contains("?") || question.contains("؟")
         event = !words.asks && !words.report && !unsure && words.event
         let kind = death || event ? "claim" : a["kind"] as? String ?? "fact"
-        r.way = words.report || kind == "report" && !words.asks && !words.small ? .report : .fact
+        r.way = aim == .sum || aim == .auto && (words.report || kind == "report" && !words.asks && !words.small) ? .report : .fact
         r.claim = r.way == .fact && (words.checks || kind == "claim" && !words.asks && !unsure)
-        if let forced { r.way = forced }
         yes = words.yes; happened = words.happened; claim = r.claim
         let time = a["time"] as? String ?? "any"
         // "The last final" is not news. A question is about the last days only when its words say so; otherwise the second search looks at the last month.
@@ -53,8 +57,13 @@ extension Flow {
             ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         r.searches = mine.filter { $0.count > 2 && seen.insert($0.lowercased()).inserted }
-        coming = r.place.isEmpty && r.way == .fact && !r.claim && recent == nil && words.coming
+        if r.way == .fact, !r.claim, r.place.isEmpty {
+            let some = (a["parts"] as? [String] ?? []).map(clean).filter { $0.count > 8 && $0.mostlyArabic == arabic }
+            if some.count > 1 { r.parts = some }
+        }
+        coming = r.place.isEmpty && r.way == .fact && !r.claim && recent == nil && words.coming && (time == "future" || words.next)
         meant = r.searches.first { $0.isArabic == arabic } ?? ""
+        asked = r.searches
         wanted = Match.words(question.count > 400 ? "" : question).union(
             r.searches.reduce(into: Set<String>()) { $0.formUnion(Match.words($1)) })
         return r
@@ -185,5 +194,6 @@ struct Request {
             "اخر التطورات", "احدث", " اخبار ", "مستجدات", "موخرا", "مؤخرا"
         ]) || report && has(["latest", " اخر "])
     }
+    var next: Bool { has([" next ", "upcoming", "القادم", "المقبل", "when will", "when is the"]) }
     var coming: Bool { has(["what time", "when is", "when does", "when will", " next ", "upcoming", " متي ", "موعد", "القادم", "المقبل"]) }
 }

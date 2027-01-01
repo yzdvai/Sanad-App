@@ -1,4 +1,4 @@
-// What a computer without macOS needs: the key in a file, text files only, and answers from Ollama line by line.
+// What a computer without macOS needs: the key in a file, text files only, and answers that come as a whole.
 import Foundation
 
 extension Keys {
@@ -25,14 +25,11 @@ extension Keys {
         static func takes(_ url: URL) -> Bool { ["txt", "md", "html", "htm", "csv"].contains(url.pathExtension.lowercased()) }
         static func read(_ url: URL) async throws -> Paper {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { throw Bad.empty }
-            let words = url.pathExtension.lowercased().hasPrefix("htm") ? page(text) : text,
-                pieces = Match.pieces(words, 70).map { Piece(page: nil, text: $0, words: $0.split(whereSeparator: \.isWhitespace).count) }
+            let pieces = pieces(url.pathExtension.lowercased().hasPrefix("htm") ? page(text) : text)
             guard pieces.contains(where: { $0.words > 2 }) else { throw Bad.empty }
             return Paper(name: url.lastPathComponent, url: url, pieces: pieces)
         }
     }
-    /// The microphone is only in the Mac app.
-    enum Ear { static func owns(_ model: String) -> Bool { false } }
     struct Lines: AsyncSequence, AsyncIteratorProtocol {
         var lines: Lines { self }
         var left: [Substring]

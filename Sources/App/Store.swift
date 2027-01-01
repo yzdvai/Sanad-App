@@ -24,10 +24,8 @@ import SwiftUI
     var lang = Lang(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .en {
         didSet { UserDefaults.standard.set(lang.rawValue, forKey: "language") }
     }
-    /// Technical shows the steps, and lets a person choose the way and the model.
+    /// Technical shows every step, with its time.
     var technical = UserDefaults.standard.bool(forKey: "technical") { didSet { UserDefaults.standard.set(technical, forKey: "technical") } }
-    /// The way a person chose. None is Auto: the Router decides.
-    var way: Way?
     var search = ""
 
     // MARK: The history
@@ -74,8 +72,8 @@ import SwiftUI
             }
         }
     }
-    /// Before the app closes: write what is left, and give the model's memory back to the Mac.
-    func close() { saving?.cancel(); save(); Self.disk.sync {}; if let tag, warmed { Brain.rest(tag) } }
+    /// Before the app closes: write what is left. The engine ends with the app, and gives its memory back.
+    func close() { saving?.cancel(); save(); Self.disk.sync {} }
 
     func report(_ id: String) -> Report? { db.reports.first { $0.id == id } }
     func delete(_ id: String) {
@@ -194,48 +192,65 @@ import SwiftUI
     /// The question being answered.
     private(set) var asked = ""
     private(set) var askedFile: Paper?
-    @ObservationIgnored private var asking: Way?
+    @ObservationIgnored private var asking = Flow.Aim.auto
+    /// The answer that this question goes on from.
+    private(set) var after: Report?
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    /// Sends what is in the box.
-    func send() {
-        if mic.mode == .on { mic.finish() } else if reading == nil, mic.mode == .off { start(text, file, technical ? way : nil) }
+    /// Sends what is in the box. `aim` is what a person wants done with a file, a link or a long text.
+    func send(_ aim: Flow.Aim = .auto) {
+        if mic.mode == .on { mic.finish() } else if reading == nil, mic.mode == .off { start(text, file, aim) }
     }
-    func start(_ question: String, _ file: Paper?, _ way: Way?) {
-        var clean = question.trimmingCharacters(in: .whitespacesAndNewlines), way = way
+    /// A file, a link or a long text can be summarized or checked. A question is just asked.
+    var material: Bool { file != nil || Flow.link(text) != nil || Flow.long(text) }
+    func start(_ question: String, _ file: Paper?, _ aim: Flow.Aim = .auto, after: Report? = nil) {
+        var clean = question.trimmingCharacters(in: .whitespacesAndNewlines), aim = aim
         // A file alone means: what does it say? In the language of the file.
         if clean.isEmpty, let file {
+            let arabic = file.pieces.prefix(20).map(\.text).joined(separator: " ").mostlyArabic
+            if aim == .auto { aim = .sum }
             clean =
-                Two("Summarize this file", "لخص هذا الملف")[
-                    file.pieces.prefix(20).map(\.text).joined(separator: " ").mostlyArabic ? .ar : .en]
-            way = way ?? .report
+                (aim == .claims
+                    ? Two("Check the claims in this file", "تحقق مما في هذا الملف") : Two("Summarize this file", "لخص هذا الملف"))[
+                    arabic ? .ar : .en]
         }
         guard !clean.isEmpty else { return }
-        work?.cancel(); asked = clean; askedFile = file; asking = way; live = Live(); live.way = way
+        work?.cancel(); asked = clean; askedFile = file; asking = aim; self.after = after; live = Live()
         trail = []; arrived = nil; screen = .working
-        work = Task { [live] in await run(clean, file, way, live) }
+        work = Task { [live] in await run(clean, file, aim, after, live) }
     }
-    func again() { start(asked, askedFile, asking) }
-    /// Asks the same thing in another way.
-    func ask(_ report: Report, as way: Way?) { start(report.ask.text, report.file == nil ? nil : kept[report.id], way) }
+    func again() { start(asked, askedFile, asking, after: after) }
+    /// Asks the same thing again, with the web of today.
+    func ask(_ report: Report, _ aim: Flow.Aim = .auto) { start(report.ask.text, kept[report.id], aim, after: report.parent.flatMap(self.report)) }
+    /// Goes on from an answer: "And in Jeddah?"
+    func follow(_ report: Report, _ text: String) {
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { start(text, kept[report.id], after: report) }
+    }
+    /// Words from another app land in an empty box. They are searched only when the person says so.
+    func take(_ words: String) {
+        if running { return }
+        fresh(); file = nil; text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     /// Files of this session, so a question about one can be asked again.
     @ObservationIgnored private var kept: [String: Paper] = [:]
     func canAsk(_ report: Report) -> Bool { report.file == nil || kept[report.id] != nil }
     /// Stop returns the question to the box.
-    func stop() { work?.cancel(); work = nil; text = asked; file = askedFile; trail = []; screen = .home }
+    func stop() {
+        work?.cancel(); work = nil; trail = []
+        // A follow-up goes back to its answer.
+        if let after, report(after.id) != nil { screen = .answer(after.id) } else { text = asked; file = askedFile; screen = .home }
+    }
 
-    private func run(_ question: String, _ file: Paper?, _ way: Way?, _ live: Live) async {
+    private func run(_ question: String, _ file: Paper?, _ aim: Flow.Aim, _ after: Report?, _ live: Live) async {
         do {
-            guard let all = await Brain.wake() else { try Task.checkCancellation(); throw Trouble.server }
-            installed = all; ollama = true
-            guard let tag else { throw Trouble.missing(model) }
-            if !Brain.fits(all[tag] ?? 0) { throw Trouble.big(model) }
-            warmed = true
-            let name = model,
-                done = try await Flow(
-                    question: question, file: file, live: live, tag: tag, key: file == nil || Request.doubts(question) ? Keys.read() : nil,
-                    forced: way
-                ).go()
+            look()
+            let name = model
+            guard let mind = Brain.mind(name), mind.here else { throw Trouble.missing(name) }
+            if !mind.fits { throw Trouble.big(name) }
+            let done = try await Flow(
+                question: question, file: file, live: live, tag: name, key: Keys.read(), aim: aim,
+                before: after.map { ($0.ask.text, $0.verdict.en + " " + $0.summary.en) }
+            ).go()
             try Task.checkCancellation()
             live.over = true
             let steps = live.turns.map {
@@ -245,8 +260,9 @@ import SwiftUI
                 id: UUID().uuidString.lowercased(), ask: .typed(question), at: (Date().timeIntervalSince1970 * 1000).rounded(),
                 flow: done.way.rawValue, steps: steps, verdict: Two(done.head), tone: done.tone, grade: 2, summary: Two(done.summary),
                 points: done.points, sources: done.sources, topic: "general")
-            r.lang = (done.head.isEmpty ? done.summary : question).mostlyArabic ? "ar" : "en"
+            r.lang = (done.head.isEmpty ? done.summary : done.head).mostlyArabic ? "ar" : "en"
             r.kind = done.way == .report ? "news" : "question"; r.limited = done.limited ? true : nil; r.file = file?.name
+            r.read = done.read > 0 ? done.read : nil; r.agree = done.agree > 1 ? done.agree : nil; r.parent = after?.id
             if let file { kept[r.id] = file }
             change { [r] in $0.reports.insert(r, at: 0) }
             text = ""; self.file = nil
@@ -258,7 +274,7 @@ import SwiftUI
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         } catch {
             if !(error is CancellationError) && !Task.isCancelled {
-                live.trouble = error as? Trouble ?? .broken(error.localizedDescription); lost = screen != .working
+                live.trouble = error as? Trouble ?? (error is Paper.Bad ? .page : .broken(error.localizedDescription)); lost = screen != .working
             }
         }
     }
@@ -270,7 +286,7 @@ import SwiftUI
     var offering = false
     /// How far that download is, from 0 to 1.
     private(set) var hearing: Double?
-    var hears: Bool { Ear.here(installed) }
+    private(set) var hears = Ear.here
     /// One press listens, the next one ends it. The words land in the box, and are sent only by the person.
     func speak() {
         if screen != .home { if running { return }; fresh() }
@@ -280,8 +296,9 @@ import SwiftUI
         case .off:
             if hearing != nil { return }
             if offering { offering = false; return }
-            if !hears { Task { await offer() }; return }
-            bad = nil; Task { await look() }
+            look(); mic.forget()
+            if !hears { offering = true; return }
+            bad = nil
             mic.start { [weak self] words in
                 guard let self else { return }
                 let before = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -289,64 +306,66 @@ import SwiftUI
             }
         }
     }
-    /// Says what is in the way before it offers the download.
-    private func offer() async {
-        guard await Brain.wake() != nil else { mic.fail(.server); return }
-        await look()
-        if hears { speak() } else if await Ear.old() { mic.fail(.old) } else { mic.forget(); offering = true }
-    }
     func getMic() {
         guard hearing == nil else { return }
         offering = false; hearing = 0; mic.forget()
         Task {
-            do { _ = await Brain.wake(); try await Ear.prepare { self.hearing = $0 } } catch { mic.fail(error as? Ear.Bad ?? .broken) }
-            hearing = nil; await look()
+            do { try await Ear.shelf.get { self.hearing = $0 } } catch { mic.fail(error as? Trouble == .full ? .full : .download) }
+            hearing = nil; look()
         }
     }
 
     // MARK: The model on this Mac
 
-    /// What Ollama has, with sizes. Empty until it answers.
-    private(set) var installed: [String: Int64] = [:]
-    private(set) var ollama = false
-    /// Ollama has been asked once.
-    private(set) var checked = false
-    /// The model a person chose, by its name.
+    /// The models that are here, by name.
+    private(set) var here = Brain.list.filter(\.here).map(\.name)
+    /// The model a person chose.
     private var chosen = UserDefaults.standard.string(forKey: "model")
     /// The chosen model while it is here, or else the best one that is.
     var model: String {
-        get {
-            if let chosen, Brain.tag(chosen, in: installed) != nil { return chosen }
-            return Brain.list.first { Brain.tag($0.name, in: installed) != nil }?.name ?? Brain.best
+        get { if let chosen, here.contains(chosen) { chosen } else { Brain.list.first { here.contains($0.name) && $0.fits }?.name ?? Brain.best.name } }
+        set {
+            chosen = newValue; UserDefaults.standard.set(newValue, forKey: "model"); warmedAt = .distantPast
+            if !running { Task { await Engine.brain.stop() } }
         }
-        set { chosen = newValue; UserDefaults.standard.set(newValue, forKey: "model"); warmed = false; warmedAt = .distantPast }
     }
-    private var tag: String? { Brain.tag(model, in: installed) }
-    /// Models that can be used now, best first.
-    var models: [String] { Brain.list.map(\.name).filter { Brain.tag($0, in: installed) != nil } + Brain.others(installed) }
-    var ready4: Bool { tag != nil }
-    func look() async {
-        let now = await Brain.installed(); if ollama != (now != nil) { ollama = now != nil }
-        if let now, now != installed { installed = now }; if !checked { checked = true }
+    /// Sanad can answer.
+    var able: Bool { here.contains(model) }
+    func look() {
+        let now = Brain.list.filter(\.here).map(\.name); if now != here { here = now }
+        if Ear.here != hears { hears.toggle() }
     }
-    func open() async { _ = await Brain.wake(); await look() }
     /// The model loads while the question is being typed, so the wait is shorter.
-    @ObservationIgnored private var warmed = false
     @ObservationIgnored private var warmedAt = Date.distantPast
     private func warm() {
-        guard let tag, Brain.fits(installed[tag] ?? 0), Date().timeIntervalSince(warmedAt) > 200 else { return }
-        warmed = true; warmedAt = Date()
-        Task.detached(priority: .utility) { await Flow.warm(tag) }
+        guard able, Brain.mind(model)?.fits == true, Date().timeIntervalSince(warmedAt) > 120 else { return }
+        warmedAt = Date(); let name = model
+        Task.detached(priority: .utility) { await Flow.warm(name) }
     }
-    /// How far the download is, from 0 to 1.
-    private(set) var loading: Double?
-    private(set) var loadTrouble = false
+    /// The model that is being downloaded, and how far it is, from 0 to 1.
+    private(set) var loading: (name: String, part: Double)?
+    /// Why the last download stopped.
+    private(set) var loadTrouble: Trouble?
+    @ObservationIgnored private var getting: Task<Void, Never>?
     func download(_ name: String) {
-        guard loading == nil, let tag = Brain.list.first(where: { $0.name == name })?.get else { return }
-        loading = 0; loadTrouble = false
+        guard loading == nil, let mind = Brain.mind(name) else { return }
+        loading = (name, 0); loadTrouble = nil
+        getting = Task {
+            do { try await mind.shelf.get { self.loading = (name, $0) } } catch {
+                if !(error is CancellationError) { loadTrouble = error as? Trouble ?? .offline }
+            }
+            loading = nil; look()
+            // The one that was just downloaded is the one to use.
+            if loadTrouble == nil, here.contains(name) { model = name }
+        }
+    }
+    /// What was downloaded so far is kept, so it can go on later.
+    func pause() { getting?.cancel() }
+    /// Takes a model off this Mac.
+    func remove(_ name: String) {
+        guard let mind = Brain.mind(name), !running else { return }
         Task {
-            do { _ = await Brain.wake(); try await Brain.pull(tag) { self.loading = $0 } } catch { loadTrouble = true }; loading = nil
-            await look()
+            await Engine.brain.stop(); mind.shelf.delete(); look()
         }
     }
 }

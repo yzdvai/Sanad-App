@@ -1,0 +1,22 @@
+#!/bin/bash
+# Only for the test on GitHub: a copy of the app that takes a picture of every screen. Use: pictures.sh <folder>
+set -e
+cd "$(dirname "$0")/.."
+out="$1" work="$(mktemp -d)"
+cp -R Sources "$work/"
+# The copy can set what only the store may change in the real app.
+sed -i '' -e 's/private(set) //' -e 's/^    @ObservationIgnored private /    @ObservationIgnored /' -e 's/^    private var /    var /' "$work/Sources/App/Store.swift"
+sed -i '' 's/        .onAppear { store.look() }/        .task { await Pictures.start(store) }/' "$work/Sources/App/App.swift"
+app="$work/Pictures.app/Contents"
+mkdir -p "$app/MacOS" "$app/Resources" "$out"
+xcrun swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 "$work"/Sources/*/*.swift tests/Pictures.swift -o "$app/MacOS/Sanad"
+cp Info.plist "$app/"
+plutil -replace CFBundleIdentifier -string app.sanad.pictures "$app/Info.plist"
+cp -R Fonts "$app/Resources/"
+codesign --force --sign - "$work/Pictures.app"
+SANAD_PICTURES="$out" "$app/MacOS/Sanad" >"$out/log.txt" 2>&1 &
+p=$!
+for i in $(seq 240); do kill -0 $p 2>/dev/null || break; sleep 1; done
+kill $p 2>/dev/null || true
+cat "$out/log.txt"
+grep -q "PICTURES DONE" "$out/log.txt"
