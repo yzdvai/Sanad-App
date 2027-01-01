@@ -15,12 +15,13 @@ extension Flow {
         weather_days: how many days from today the forecast is for. Today is 0, tomorrow is 1.
         search_english: what to type in a search engine to find the answer, in English, 3 to 8 words. Fix spelling mistakes. If they ask about the last, the latest or the current one, add the year.
         search_arabic: the same in Arabic.
+        statement: only if yes or no answers the request: what "yes" would mean, as a full sentence in the language of the request. For "Did it rain in Taif?" it is "It rained in Taif." Otherwise an empty text.
         parts: most requests ask one thing, and then this list is empty. Only if the request asks two or three different things, like "when did it open and what does it cost", write each as its own full question.
         """
     static let fields = [
         ("kind", Form.one(["fact", "report", "claim", "talk"])), ("time", Form.one(["today", "week", "future", "any"])),
         ("weather_place", Form.text(40)), ("weather_days", Form.number(Array(0...8))), ("search_english", Form.text(90)),
-        ("search_arabic", Form.text(90)), ("parts", Form.list(Form.text(160), 0, 3))
+        ("search_arabic", Form.text(90)), ("statement", Form.text(200)), ("parts", Form.list(Form.text(160), 0, 3))
     ]
     /// Loads the model and lets it read the Router's rules while the person is still typing, so the first step starts at once.
     static func warm(_ tag: String) async {
@@ -42,6 +43,7 @@ extension Flow {
         r.way = aim == .sum || aim == .auto && (words.report || kind == "report" && !words.asks && !words.small) ? .report : .fact
         r.claim = r.way == .fact && (heard || words.checks || kind == "claim" && !words.asks && !unsure)
         yes = words.yes; happened = words.happened; claim = r.claim
+        if yes, !claim, case let said = clean(a["statement"]), said.count > 8, said.mostlyArabic == arabic, !said.contains("?"), !said.contains("؟") { stated = said }
         let time = a["time"] as? String ?? "any"
         // "The last final" is not news. A question is about the last days only when its words say so; otherwise the second search looks at the last month.
         recent = words.now ? 3 : words.week || r.way == .report && ["today", "week"].contains(time) ? 7 : nil
@@ -93,7 +95,7 @@ struct Request {
         let before =
             "^\\s*((i|we) ('ve |have |just )*(heard|read|saw|was told|got told)( (on|in|from) [a-z]+)?|(someone|somebody|a friend|my [a-z]+|people|they|everyone)( (keeps?|are|is|have|has))? (told me|sa(id|ys?|ying)|claims?|sent me)|(انا )?(سمعت|قريت|قرأت|شفت|وصلني|وصلتني|يقولون|يقال|قالوا( لي)?|(واحد|صديقي|زميلي|الناس) (قال|يقول|يقولون)( لي)?))( that| [إاأ]ن| [إاأ]نه)?[,:،]?\\s+",
             after =
-            "[\\s,.،!؟?-]*(((is|isn't|are) (that|this|it|they) |really |so )?(true|real|right|correct|legit)( or (not|false|fake))?|(هل )?(هذا|هذي|هذه|الكلام|الخبر|هالكلام)* ?(صحيح|صح|صدق|حقيقي|صادق)( (أم|ام|ولا|أو|او) (لا|كذب))?)\\s*[?؟]+\\s*$"
+            "[\\s,.،!؟?-]*(((is|isn't|are) (that|this|it|they) |really |so )?(true|real|right|correct|legit)( or (not|false|fake))?|(هل )?(هذا|هذي|هذه|الكلام|الخبر|هالكلام)* ?(صحيح|صح|صدق|حقيقي|حقيقة|صادق)( (أم|ام|ولا|أو|او) (لا|كذب|مبالغة|مبالغه|[إا]شاعة|خرافة|خيال))?)\\s*[?؟]+\\s*$"
         guard let end = s.range(of: after, options: [.regularExpression, .caseInsensitive]), end.lowerBound > s.startIndex else { return nil }
         var t = String(s[..<end.lowerBound])
         if let start = t.range(of: before, options: [.regularExpression, .caseInsensitive]) { t.removeSubrange(start) }
@@ -212,9 +214,8 @@ struct Request {
     }
     var weather: Bool {
         has([
-            "weather", " rain", "forecast", "thunder", " storm", "temperature", "humid", "طقس", "مطر", "امطار", "حراره", " الجو ", "رعد",
-            "عواصف", "غبار"
-        ]) && !has(["yesterday", " last ", "امس", "الماضي"])
+            "weather", " rain", "forecast", "thunder", " storm", "temperature", "umbrella", "طقس", "مطر", "امطار", "حراره", " الجو ", "رعد", "عواصف"
+        ]) && !has(["yesterday", " last ", "امس", "الماضي", "dust", "wind", "humid", "غبار", "رياح", "رطوبه"])
     }
     var now: Bool { has([" today", "tonight", "right now", "breaking", "اليوم", "الليله", " الان "]) && !has(["اليوم الوطني"]) }
     var week: Bool {

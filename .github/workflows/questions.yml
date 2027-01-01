@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         model: [1, 2]
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -43,7 +43,7 @@ jobs:
       - run: |
           sed "s|^files=.*|files=file://$PWD|" install.sh | sh
           ~/.local/bin/sanad model ${{ matrix.model }}
-          bash tests/questions.sh ~/.local/bin/sanad ${{ matrix.part }} 3
+          bash tests/questions.sh ~/.local/bin/sanad ${{ matrix.part }} 5
   functions:
     needs: linux
     runs-on: ubuntu-24.04

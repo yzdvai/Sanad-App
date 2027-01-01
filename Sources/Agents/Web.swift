@@ -1,4 +1,4 @@
-// The internet: a free web search, two Saudi newspapers, Wikipedia, your own Tavily key if you have one, and a weather forecast.
+// The internet: a free web search, two Saudi newspapers, Wikipedia, and your own Tavily key if you have one.
 import Foundation
 
 #if canImport(Security)
@@ -84,7 +84,7 @@ enum Web {
         guard (answer as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000 else { throw URLError(.badServerResponse) }
         return data
     }
-    private static func json(_ link: String, _ query: [(String, String)]) async throws -> [String: Any] {
+    static func json(_ link: String, _ query: [(String, String)]) async throws -> [String: Any] {
         try JSONSerialization.jsonObject(with: try await get(link, query)) as? [String: Any] ?? [:]
     }
 
@@ -271,19 +271,40 @@ enum Web {
         // They find words that stand together, so a few words find more than many.
         let words = keys(phrase)
         for n in [3, 2] where n <= words.count {
-            let found = try await json(link, [("lang", "ar"), ("limit", "6"), ("q", words.prefix(n).joined(separator: " "))])
-            var seen = Set<String>()
-            let pages = (found["items"] as? [[String: Any]] ?? []).compactMap { a -> Page? in
-                guard let title = a["title"] as? String, let url = a["url"] as? String, url.hasPrefix("https://"),
-                    let text = a["summary"] as? String, text.count > 40, seen.insert(title).inserted
-                else { return nil }
-                return Page(
-                    title: clean(title), text: clean(text), url: url, site: site, date: String((a["publishedAt"] as? String ?? "").prefix(10)),
-                    score: 0.6)
-            }
+            let pages = stories(try await json(link, [("lang", "ar"), ("limit", "6"), ("q", words.prefix(n).joined(separator: " "))]), site)
             if !pages.isEmpty { return pages }
         }
         return []
+    }
+    private static func stories(_ found: [String: Any], _ site: String) -> [Page] {
+        var seen = Set<String>()
+        return (found["items"] as? [[String: Any]] ?? []).compactMap { a -> Page? in
+            guard let title = a["title"] as? String, let url = a["url"] as? String, url.hasPrefix("https://"),
+                let text = a["summary"] as? String, text.count > 40, seen.insert(title).inserted
+            else { return nil }
+            return Page(
+                title: clean(title), text: clean(text), url: url, site: site, date: String((a["publishedAt"] as? String ?? "").prefix(10)),
+                score: a["breaking"] as? Bool == true ? 0.8 : 0.6)
+        }
+    }
+    /// What each paper calls its sections: Saudi Arabia, business, the world and sports.
+    private static let sections = [
+        ("saudi", "local", "saudi-arabia"), ("business", "economy", "business"), ("world", "international", "world"), ("sports", "sports", "sports")
+    ]
+    /// The newest stories of both papers, newest first. `part` is the section.
+    static func latest(_ some: [Int], arabic: Bool) async -> [Page] {
+        let lang = arabic ? "ar" : "en"
+        let jobs: [@Sendable () async -> [Page]?] = some.flatMap { i -> [@Sendable () async -> [Page]?] in
+            let (sabq, ajel, english) = sections[i]
+            return [("https://api.sabq.org/api/newsroom/v1/latest", "sabq.org", sabq), ("https://ajel.sa/api/agents/v1/latest", "ajel.sa", arabic ? ajel : english)]
+                .map { link, site, name in
+                    {
+                        guard let found = try? await json(link, [("lang", lang), ("limit", "20"), ("section", name)]) else { return nil }
+                        return stories(found, site).map { var p = $0; p.part = i; return p }
+                    }
+                }
+        }
+        return await first(jobs, 10).pages
     }
     /// Wikipedia's search wants every word on the page, so it gets the topic and not the question: "2026 world cup" and not "who won".
     private static func topic(_ phrase: String) -> String {
@@ -372,68 +393,6 @@ enum Web {
     }
 
     // MARK: Weather
-
-    /// The forecast for a place, from today to `ahead` days later, written as a page the agents can read.
-    static func forecast(_ place: String, ahead: Int, arabic: Bool) async throws -> Page? {
-        let found = try await json(
-            "https://geocoding-api.open-meteo.com/v1/search", [("name", place), ("count", "5"), ("language", arabic ? "ar" : "en")])
-        guard let spots = found["results"] as? [[String: Any]],
-            let spot = spots.max(by: { ($0["population"] as? Int ?? 0) < ($1["population"] as? Int ?? 0) }),
-            let lat = spot["latitude"] as? Double, let lon = spot["longitude"] as? Double
-        else { return nil }
-        let name = spot["name"] as? String ?? place, zone = TimeZone(identifier: spot["timezone"] as? String ?? "") ?? .current
-        let all = try await json(
-            "https://api.met.no/weatherapi/locationforecast/2.0/complete",
-            [("lat", String(format: "%.3f", lat)), ("lon", String(format: "%.3f", lon))])
-        guard let times = (all["properties"] as? [String: Any])?["timeseries"] as? [[String: Any]] else { return nil }
-        var here = Calendar(identifier: .gregorian); here.timeZone = zone
-        let read = ISO8601DateFormatter(), today = here.startOfDay(for: Date())
-        struct Day { var low = 99.0, high = -99.0, rain = 0.0, wet: [Int] = [], thunder: [Int] = [], until = Date.distantPast }
-        var list: [Int: Day] = [:]
-        for t in times {
-            guard let at = (t["time"] as? String).flatMap(read.date(from:)), let data = t["data"] as? [String: Any] else { continue }
-            let n = here.dateComponents([.day], from: today, to: here.startOfDay(for: at)).day ?? 0, hour = here.component(.hour, from: at)
-            guard n >= 0, n <= 9 else { continue }
-            var d = list[n] ?? Day()
-            if let now = ((data["instant"] as? [String: Any])?["details"] as? [String: Any])?["air_temperature"] as? Double {
-                d.low = min(d.low, now); d.high = max(d.high, now)
-            }
-            // Hours for the next two days, then blocks of six hours. Each part of the day is counted once.
-            for (part, long) in [("next_1_hours", 1.0), ("next_6_hours", 6.0)] {
-                guard at >= d.until, let next = data[part] as? [String: Any] else { continue }
-                let mm = (next["details"] as? [String: Any])?["precipitation_amount"] as? Double ?? 0,
-                    sky = (next["summary"] as? [String: Any])?["symbol_code"] as? String ?? ""
-                d.rain += mm; d.until = at.addingTimeInterval(long * 3600)
-                if mm >= 0.1 || sky.contains("rain") { d.wet.append(hour) }
-                if sky.contains("thunder") { d.thunder.append(hour) }
-                break
-            }
-            list[n] = d
-        }
-        let show = DateFormatter(); show.locale = Locale(identifier: arabic ? "ar_SA@numbers=latn;calendar=gregorian" : "en_GB")
-        show.calendar = here; show.timeZone = zone; show.dateFormat = "EEEE d MMMM yyyy"
-        func hours(_ h: [Int]) -> String { h.prefix(8).map { String(format: "%02d:00", $0) }.joined(separator: arabic ? "، " : ", ") }
-        let lines = (0...max(0, min(8, ahead))).compactMap { n -> String? in
-            guard let d = list[n], d.high > -99 else { return nil }
-            let day = show.string(from: here.date(byAdding: .day, value: n, to: today)!), low = Int(d.low.rounded()),
-                high = Int(d.high.rounded()), mm = String(format: "%.1f", d.rain)
-            if arabic {
-                let when = n == 0 ? "اليوم (\(day))" : n == 1 ? "غدًا (\(day))" : day
-                return "\(when): " + (d.thunder.isEmpty ? "لا تتوقع أمطار رعدية؛ " : "متوقع أمطار رعدية عند \(hours(d.thunder))؛ ")
-                    + (d.wet.isEmpty ? "لا يتوقع هطول أمطار؛ " : "متوقع هطول أمطار (\(mm) ملم) عند \(hours(d.wet))؛ ")
-                    + "الحرارة من \(low) إلى \(high) درجة مئوية."
-            }
-            let when = n == 0 ? "Today (\(day))" : n == 1 ? "Tomorrow (\(day))" : day
-            return "\(when): " + (d.thunder.isEmpty ? "no thunderstorms expected; " : "thunderstorms expected at \(hours(d.thunder)); ")
-                + (d.wet.isEmpty ? "no rain expected; " : "rain expected (\(mm) mm) at \(hours(d.wet)); ")
-                + "temperature from \(low) to \(high)°C."
-        }
-        guard !lines.isEmpty else { return nil }
-        let link = (spot["id"] as? Int).map { "https://www.yr.no/en/forecast/daily-table/2-\($0)" } ?? "https://www.yr.no/en"
-        return Page(
-            title: arabic ? "توقعات الطقس في \(name)" : "Weather forecast for \(name)", text: lines.joined(separator: "\n"), url: link,
-            site: "yr.no", date: days.string(from: Date()), score: 9)
-    }
 }
 
 #if canImport(Security)

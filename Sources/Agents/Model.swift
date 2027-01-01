@@ -50,7 +50,7 @@ struct Mind: Sendable {
     /// How a chat is written for it.
     enum Chat { case gemma, qwen }
     /// `needs` is the memory a Mac must have for it, in GB.
-    let name: String, shelf: Shelf, needs: Int, chat: Chat
+    let name: String, note: Two, shelf: Shelf, needs: Int, chat: Chat
     var size: String { String(format: "%.1f GB", Double(shelf.bytes) / 1e9) }
     var here: Bool { shelf.paths != nil }
     var fits: Bool { needs <= Brain.memory }
@@ -59,21 +59,21 @@ struct Mind: Sendable {
 enum Brain {
     static let list = [
         Mind(
-            name: "Gemma 4 E2B",
+            name: "Gemma 4 E2B", note: Two("Fast", "سريع"),
             shelf: Shelf(files: [
                 .init(
                     name: "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf", from: "unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main",
                     bytes: 2_620_370_976, sum: "e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889")
             ]), needs: 8, chat: .gemma),
         Mind(
-            name: "Gemma 4 E4B",
+            name: "Gemma 4 E4B", note: Two("Slower, more careful", "أبطأ وأدق"),
             shelf: Shelf(files: [
                 .init(
                     name: "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf", from: "unsloth/gemma-4-E4B-it-qat-GGUF/resolve/main",
                     bytes: 4_215_695_776, sum: "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3")
             ]), needs: 8, chat: .gemma),
         Mind(
-            name: "Sanad 8B",
+            name: "Sanad 8B", note: Two("Our own", "نموذجنا"),
             shelf: Shelf(files: [
                 .init(
                     name: "sanad-qwen3-8b-Q4_K_M.gguf", from: "yahya-ai10/sanad-qwen3-8b-GGUF/resolve/main", bytes: 5_027_791_648,

@@ -33,6 +33,12 @@ extension Flow {
 
     func name(_ p: Paper.Piece, _ file: Paper) -> String { p.page.map { arabic ? "صفحة \(Say.number($0).ar)" : "Page \($0)" } ?? file.name }
     /// The whole file in sheets of some hundred words, the ones closest to the question first.
+    /// A file without a question: what does it say, or is it true? In the language of the file.
+    static func alone(_ file: Paper, _ aim: Aim) -> String {
+        let arabic = file.pieces.prefix(20).map(\.text).joined(separator: " ").mostlyArabic
+        return (aim == .claims ? Two("Check the claims in this file", "تحقق مما في هذا الملف") : Two("Summarize this file", "لخص هذا الملف"))[
+            arabic ? .ar : .en]
+    }
     func sheets(of file: Paper, _ size: Int = 260) -> [Page] {
         var all: [(title: String, page: Int?, text: String, words: Int)] = []
         for p in file.pieces {
@@ -46,7 +52,7 @@ extension Flow {
         let bags = all.map { Match.words($0.text) }, weights = Match.weights(wanted, in: bags), scores = bags.map { Match.score($0, weights) }
         return all.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }.map { i in
             let one = Page(
-                n: pages.count + 1, title: all[i].title, text: all[i].text, url: file.link(all[i].page), site: file.name, date: "", score: 1)
+                n: pages.count + 1, title: all[i].title, text: all[i].text, url: file.link(all[i].page), site: file.url.scheme == "https" ? file.url.host ?? file.name : file.name, date: "", score: 1)
             pages.append(one); return one
         }
     }
@@ -167,6 +173,11 @@ extension Flow {
         if yes.isEmpty { return strong(no) ? .no : .mixed }
         // A fact checker outweighs copies of the rumour.
         if no.contains(where: Web.checks), !yes.contains(where: Web.official) { return .no }
+        // Things change: when every page of one side is newer than all of the other side, the new ones know more.
+        func days(_ stand: Stand) -> [String] { notes.filter { $0.stand == stand }.map { pages[$0.n - 1].date }.filter { !$0.isEmpty } }
+        let pro = days(.yes), against = days(.no)
+        if let first = against.min(), let last = pro.max(), first > last, no.count > 1 { return .no }
+        if let first = pro.min(), let last = against.max(), first > last, yes.count > 1 { return .yes }
         return yes.count >= no.count * 3 ? .yes : no.count >= yes.count * 3 ? .no : .mixed
     }
 }

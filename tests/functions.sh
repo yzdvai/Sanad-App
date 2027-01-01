@@ -12,6 +12,9 @@ try check "https://en.wikipedia.org/wiki/King_Fahd_Causeway"
 try "Write a two-sentence thank-you message to my team"
 try "Give me a report on tourism in Saudi Arabia this year"
 try "وش الجديد في السعودية اليوم؟"
+try "Today's news"
+try "أخبار الرياضة اليوم"
 try "كيف الطقس في الرياض بكرة؟"
+try "Will it rain in Jeddah this week?"
 printf '\n\n=================== follow-up questions\n'
 printf 'Who was the first Saudi woman in space?\nWhen did she fly?\nAnd who flew with her?\n\n' | "$sanad" 2>&1 | cat

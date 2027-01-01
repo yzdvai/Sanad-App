@@ -107,6 +107,8 @@ struct Home: View {
                     }
                 }.padding(.horizontal, 22).padding(.vertical, 4).on(.sheet).background(
                     RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.sheet))
+            } else if store.text.isEmpty {
+                LineButton(Two("Today's news", "أخبار اليوم")) { store.start(Two("Today's news", "أخبار اليوم")[store.lang], nil) }
             }
         }
     }

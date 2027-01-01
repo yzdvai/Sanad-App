@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(Store.self) private var store
     @Kept private var left: Int?
     @Kept private var saved = Keys.saved
+    /// The model that a person is about to delete.
+    @Kept private var leaving: String?
     var body: some View {
         Page(width: 720) {
             VStack(spacing: 0) {
@@ -15,7 +17,7 @@ struct SettingsView: View {
                 mic
                 title(
                     Two("Web search", "البحث في الويب"),
-                    !saved ? Two("Free, no key needed", "مجاني، بلا مفتاح") : left.map {
+                    !saved ? Two("Free: Parallel, Sabq, Ajel and Wikipedia", "مجاني: Parallel وسبق وعاجل وويكيبيديا") : left.map {
                         let n = Say.number($0); return Two("\(n.en) searches left this month", "بقي \(n.ar) عملية بحث هذا الشهر")
                     })
                 row(Two("Add Tavily, for more sources", "أضف Tavily لمصادر أكثر")) { KeyBox(saved: $saved) }
@@ -27,15 +29,25 @@ struct SettingsView: View {
             }.padding(.vertical, 26)
         }
         .onAppear { store.look() }
+        .alert(
+            Two("Delete \(leaving ?? "")? You can download it again.", "حذف \(leaving ?? "")؟ يمكنك تنزيله مرة أخرى.")[store.lang],
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })
+        ) {
+            Button(Two("Delete", "حذف")[store.lang], role: .destructive) { if let leaving { store.remove(leaving) } }
+            Button(Two("Cancel", "إلغاء")[store.lang], role: .cancel) {}
+        }
         .task(id: saved) {
             left = nil; if saved, let key = Keys.read() { left = await Web.left(key) }
         }
     }
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    private func row<Middle: View>(_ t: Two, @ViewBuilder _ middle: () -> Middle) -> some View {
+    private func row<Middle: View>(_ t: Two, _ note: Two? = nil, @ViewBuilder _ middle: () -> Middle) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                Words(t); Spacer(minLength: 0); middle()
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Words(t); if let note { Words(note, size: 13).foregroundStyle(Color.soft) }
+                }
+                Spacer(minLength: 0); middle()
             }.frame(minHeight: 56); Rule()
         }
     }
@@ -64,7 +76,7 @@ struct SettingsView: View {
     }
     /// Each model: use it, get it, or take it off this Mac.
     private func model(_ one: Mind) -> some View {
-        row(Two(one.name)) {
+        row(Two(one.name), one.note) {
             if let now = store.loading, now.name == one.name {
                 HStack(spacing: 10) {
                     Words(Say.percent(now.part), size: 14, weight: .medium).monospacedDigit()
@@ -77,7 +89,7 @@ struct SettingsView: View {
             } else {
                 HStack(spacing: 10) {
                     if store.model == one.name { used(Two("In use", "مستخدم")) } else { Act("", Two("Use", "استخدم")) { store.model = one.name } }
-                    Act("trash", help: Two("Take it off this Mac", "احذفه من هذا الجهاز")) { store.remove(one.name) }.disabled(store.running)
+                    Act("trash", help: Two("Take it off this Mac", "احذفه من هذا الجهاز")) { leaving = one.name }.disabled(store.running)
                 }
             }
         }

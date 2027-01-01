@@ -242,7 +242,7 @@ extension Flow {
                 """)
                 keep: the numbers of the sources that show why the result is right, the best first. Leave out the ones about something else.
                 summary: \(death ? "say whether any source reports that this person died. Then the last thing the person did or said, with its date" : "2 or 3 short, simple sentences about the claim, only from the sources you keep. Say each thing once. \(rule)")
-                headline: \(death ? "say whether there is any report that this person died, with the name, in at most 12 words." : "what \(side == .no ? "is true instead" : "the sources show about the claim itself"), as one full sentence of at most 12 words.")
+                headline: \(death ? "say whether there is any report that this person died, with the name, in at most 12 words." : "what \(side == .no ? "is true instead about the same thing as in the claim, not about a smaller part of it" : "the sources show about the claim itself"), as one full sentence of at most 12 words.")
                 \(tongue)
                 """, "Claim: \(Match.cut(question, 250))\n\nSources:\n\(list)\(tally(notes))" + again(wrong),
                 (known ? [] : [
@@ -370,19 +370,16 @@ extension Flow {
             d.found = false; d.summary = Self.past[arabic ? 1 : 0]; return d
         }
         if verdict {
-            // The forecast says itself whether it rains.
             let asked = Self.names(question),
                 named =
                     asked.isEmpty
                     || d.points.contains { p in
                         let t = p.text.lowercased(); return t.mostlyArabic || asked.allSatisfy(t.contains)
                     }
-            let rains = pages.first?.site == "yr.no" ? wet(d.points.map(\.text)) : nil
-            switch rains.map({ $0 ? "yes" : "no" }) ?? (known ? side == .yes ? "yes" : "no" : a["answer"] as? String) {
+            switch known ? side == .yes ? "yes" : "no" : a["answer"] as? String {
             // Yes needs one fact about the same thing: breathing oxygen says nothing about breathing on Mars. And a limit is not a plain yes: leaving international football is not leaving football.
             case "yes"
-            where pages.first?.site != "yr.no"
-                && (!known && (d.points.map { Match.missing(question, in: $0.text).count }.min() ?? 9) * 3 >= max(1, Match.words(question).count)
+            where (!known && (d.points.map { Match.missing(question, in: $0.text).count }.min() ?? 9) * 3 >= max(1, Match.words(question).count)
                     || narrows(d.head)):
                 d.tone = .mixed; d.head = bare
             // "It may lower it" is not a plain yes either.
@@ -405,14 +402,6 @@ extension Flow {
             }
         }
         return d
-    }
-    /// Whether any of these days has the rain, or the thunder, that was asked about. Nil when the question is about something else.
-    func wet(_ days: [String]) -> Bool? {
-        func has(_ t: String, _ words: String) -> Bool { t.range(of: words, options: [.regularExpression, .caseInsensitive]) != nil }
-        let thunder = "thunder|storm|رعد|رطع", rain = "\\brain|\\bwet\\b|umbrella|مطر|امطار|أمطار|ممطر"
-        guard let what = has(question, thunder) ? "thunder|رعد" : has(question, rain) ? "rain|مطر|أمطار|امطار" : nil else { return nil }
-        let told = days.flatMap { $0.components(separatedBy: CharacterSet(charactersIn: ";؛.")) }.filter { has($0, what) }
-        return told.isEmpty ? nil : told.contains { !has($0, "\\b(no|not|without|isn't|won't)\\b|(^| )(لا|لن|بدون|دون|عدم|غير)( |$)") }
     }
     /// The headline limits the answer in a way the question did not.
     func narrows(_ head: String) -> Bool {

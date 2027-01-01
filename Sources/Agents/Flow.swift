@@ -59,7 +59,7 @@ struct Answer {
     var before: (question: String, answer: String)?
     /// The pages that were read, in their order. `pool` has the ones that were only found.
     var pages: [Page] = [], pool: [Page] = []
-    var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", claim = false, heard = false, yes = false, happened = false,
+    var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", stated = "", claim = false, heard = false, yes = false, happened = false,
         lately = false, death = false, event = false, coming = false, limited = false, spent = false
     /// The searches so far, so none is done twice.
     var asked: [String] = []
@@ -103,6 +103,7 @@ struct Answer {
         let words = Request(question)
         // A greeting or a sum needs no Router and no search.
         if file == nil, aim == .auto, words.talk { return try await direct() }
+        if file == nil, aim == .auto, let some = words.news { return try await news(some) }
         // "Is the news in this photo true?" The photo can't prove itself, so its news is checked on the web.
         let doubt = file != nil && Request.doubts(question)
         let route = try await turn("router", Two("Understanding", "يفهم الطلب")) { meter in
@@ -113,6 +114,7 @@ struct Answer {
                     ? Two("An overview", "نظرة شاملة") : r.claim ? Two("A claim to check", "ادعاء يحتاج تحققًا") : Two("A question", "سؤال")
             )
         }
+        if !route.place.isEmpty, file == nil, let sky = try? await weather(route.place, ahead: route.ahead) { return sky }
         var a = route.way == .report ? try await report(route) : try await hunt(route)
         // The reader sees which news was checked.
         if live.web { a.summary = (arabic ? "الخبر في الملف: «\(question)». " : "The file says: “\(question)” ") + a.summary }
@@ -176,17 +178,17 @@ struct Answer {
     }
 
     func answer(_ way: Way, _ d: Draft) -> Answer {
-        var order: [Int] = [], points: [Point] = []
+        var sources: [Source] = [], points: [Point] = []
         for p in d.points {
-            if !order.contains(p.n) { order.append(p.n) }
             let page = pages[p.n - 1], line = Match.quote(p.text, title: page.title, text: page.text)
-            points.append(Point(text: Two(p.text), from: order.firstIndex(of: p.n)! + 1, quote: line.map { Two($0) }, part: p.part, tone: nil))
+            // Parts of one web page are one source.
+            let source = Source(title: Two(page.title), place: Two(page.site), date: page.date, url: page.url)
+            if !sources.contains(source) { sources.append(source) }
+            points.append(Point(text: Two(p.text), from: sources.firstIndex(of: source)! + 1, quote: line.map { Two($0) }, part: p.part, tone: nil))
         }
         return Answer(
             way: way, head: d.head.isEmpty ? Match.cut(d.summary, 10) : d.head, tone: d.tone, summary: d.summary, points: points,
-            sources: order.map {
-                let p = pages[$0 - 1]; return Source(title: Two(p.title), place: Two(p.site), date: p.date, url: p.url)
-            }, limited: limited)
+            sources: sources, limited: limited)
     }
     /// No answer: it says so, and still shows what was read.
     func nothing(_ d: Draft? = nil) -> Answer {

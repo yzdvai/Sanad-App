@@ -76,7 +76,7 @@ import Foundation
         let now = UserDefaults.standard.string(forKey: "model") ?? Brain.list.first { $0.here && $0.fits }?.name
         for (i, one) in Brain.list.enumerated() {
             let state = !one.fits ? "needs \(one.needs) GB of memory" : one.name == now && one.here ? "in use" : one.here ? "here" : one.size
-            print("\(i + 1). \(one.name)  " + dim(state))
+            print("\(i + 1). \(one.name)  " + dim("\(one.note.en), \(state)"))
         }
         if n == nil { print(dim("Choose one with its number: sanad model 1")) }
         return true
@@ -98,7 +98,7 @@ import Foundation
         do {
             var file: Paper?
             if let url { file = try await Paper.read(url) }
-            let empty = question.isEmpty, asked = empty ? "Summarize this file" : question
+            let empty = question.isEmpty, asked = empty ? file.map { Flow.alone($0, aim) } ?? "" : question
             let a = try await Flow(
                 question: asked, file: file, live: live, tag: name, key: Keys.read(), aim: empty && aim == .auto ? .sum : aim, before: before
             ).go()

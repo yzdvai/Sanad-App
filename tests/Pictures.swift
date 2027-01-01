@@ -126,18 +126,18 @@ import SwiftUI
                 ], [("Orange Line opens, completing the Riyadh Metro", "arabnews.com", "2025-01-05"), ("Tickets and fares", "rpt.sa", "")], read: 11,
                 agree: 4),
             make(
-                1, 1, "Provide me a report of the latest developments in AI of this week", .report, "New models and new rules shape the week", .yes,
-                "Sample summary. Two companies released new models, a third reported a data breach, and lawmakers set the first hearing on AI.",
+                1, 1, "Today's news", .report, "Sample headline: new rules for fundraising are published", .none,
+                "Sample summary. New rules for fundraising ban children in adverts, and the plan for next year's budget is out. Rain is expected in the west.",
                 [
-                    ("Sample finding: a company released a new open model that runs on a laptop.", "New models", 1, nil),
-                    ("Sample finding: a second company updated its assistant with longer memory.", "New models", 2, nil),
-                    ("Sample finding: a lab said that code from two of its models was stolen in an attack.", "Security", 3, nil),
-                    ("Sample finding: executives will testify in a first hearing on AI in January.", "Rules", 1, nil),
+                    ("Sample story: new rules ban children in fundraising adverts and cap the costs at 15%.", "Saudi Arabia", 1, nil),
+                    ("Sample story: schools in two cities move to online classes because of the rain.", "Saudi Arabia", 2, nil),
+                    ("Sample story: the plan for next year's budget is published.", "Business", 3, nil),
+                    ("Sample story: a match ends in a draw after extra time.", "Sports", 4, nil),
                 ],
                 [
-                    ("Sample article one", "theverge.com", "2026-12-28"), ("Sample article two", "reuters.com", "2026-12-27"),
-                    ("Sample article three", "theguardian.com", "2026-12-29"),
-                ], read: 14),
+                    ("Sample article one", "sabq.org", "2027-01-01"), ("Sample article two", "ajel.sa", "2027-01-01"),
+                    ("Sample article three", "sabq.org", "2027-01-01"), ("Sample article four", "ajel.sa", "2026-12-31"),
+                ]),
             make(
                 2, 3, "Check the claims in this file", .report, "3 claims: 1 true, 1 false, 1 not confirmed", .no,
                 "Sanad searched for each claim by itself, and compared what the sources say about it.", [

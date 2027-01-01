@@ -205,14 +205,10 @@ import SwiftUI
     var material: Bool { file != nil || Flow.link(text) != nil || Flow.long(text) }
     func start(_ question: String, _ file: Paper?, _ aim: Flow.Aim = .auto, after: Report? = nil) {
         var clean = question.trimmingCharacters(in: .whitespacesAndNewlines), aim = aim
-        // A file alone means: what does it say? In the language of the file.
+        // A file alone means: what does it say?
         if clean.isEmpty, let file {
-            let arabic = file.pieces.prefix(20).map(\.text).joined(separator: " ").mostlyArabic
             if aim == .auto { aim = .sum }
-            clean =
-                (aim == .claims
-                    ? Two("Check the claims in this file", "تحقق مما في هذا الملف") : Two("Summarize this file", "لخص هذا الملف"))[
-                    arabic ? .ar : .en]
+            clean = Flow.alone(file, aim)
         }
         guard !clean.isEmpty else { return }
         work?.cancel(); asked = clean; askedFile = file; asking = aim; self.after = after; live = Live()

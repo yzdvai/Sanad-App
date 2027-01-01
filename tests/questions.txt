@@ -24,3 +24,17 @@ Saudi Arabia hosted the G20 summit in 2020	^True
 السعودية سمحت بفتح دور السينما في 2018	^(صحيح|تقول)
 The Great Wall of China can be seen from the Moon with the naked eye	^False
 متى يبدأ شهر رمضان 2027؟	فبراير|شباط
+Did Mexico beat Saudi Arabia at the 2022 World Cup?	^Yes
+Is the King Fahd Causeway longer than 30 km?	^No
+The King Fahd Causeway is about 25 km long	^True
+Riyadh Metro trains run without drivers	^True
+من رئيس مجلس إدارة أرامكو؟	الرميان
+Who is the CEO of Aramco?	Nasser
+Did Saudi Arabia qualify for the 2026 World Cup?	^Yes
+كم يبلغ ارتفاع برج المملكة في الرياض؟	302
+متى تأسست شركة أرامكو؟	1933
+When was Saudi Vision 2030 launched?	2016
+NASA has found living animals on Mars	^(False|No source)
+Drinking hot water cures the flu	^(False|No source)
+هل يبدأ رمضان 2027 في فبراير؟	^نعم
+هل مترو الرياض يعمل بدون سائق؟	^نعم

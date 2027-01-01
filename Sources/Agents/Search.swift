@@ -195,15 +195,34 @@ extension Flow {
     }
     static let day = dayFormat("en_GB"), arabicDay = dayFormat("ar_SA@numbers=latn;calendar=gregorian")
 
+    private static let score = try! NSRegularExpression(
+        pattern: "((?:[A-Z][\\p{L}.'-]+ ){1,3}|[\\p{Arabic}]+ )([0-9]{1,2}) ?[-–:] ?([0-9]{1,2})((?: [A-Z][\\p{L}.'-]+){1,3}| [\\p{Arabic}]+)")
+    /// A small model takes "Argentina 1-2 Saudi Arabia" for a win of Argentina. So code writes the winner beside the score, when the question is about both teams.
+    func won(_ text: String) -> String {
+        let all = text as NSString
+        var out = text
+        for m in Self.score.matches(in: text, range: NSRange(location: 0, length: all.length)).reversed() {
+            func known(_ w: Substring) -> Bool { !Match.words(String(w)).isDisjoint(with: wanted) }
+            // "Saudi Arabia Group C": only the words of the name.
+            let a = all.substring(with: m.range(at: 1)).split(separator: " ").reversed().prefix(while: known).reversed().joined(separator: " "),
+                b = all.substring(with: m.range(at: 4)).split(separator: " ").prefix(while: known).joined(separator: " ")
+            guard let x = Int(all.substring(with: m.range(at: 2))), let y = Int(all.substring(with: m.range(at: 3))), !a.isEmpty, !b.isEmpty,
+                let range = Range(m.range, in: out)
+            else { continue }
+            let arabic = a.isArabic, name = x > y ? a : b
+            out.replaceSubrange(range, with: "\(out[range]) (\(x == y ? arabic ? "تعادل" : "a draw" : arabic ? "الفائز: \(name)" : "\(name) won"))")
+        }
+        return out
+    }
     /// The text of a news page, with the date beside each day it names: "Saturday" says little without one. The page itself, and the exact lines, stay as they are.
     func told(_ p: Page) -> String {
-        guard recent != nil, let day = Web.days.date(from: p.date) else { return p.text }
+        guard recent != nil, let day = Web.days.date(from: p.date) else { return won(p.text) }
         let names = [
             ["Sunday", "الأحد"], ["Monday", "الاثنين", "الإثنين"], ["Tuesday", "الثلاثاء"], ["Wednesday", "الأربعاء"],
             ["Thursday", "الخميس"], ["Friday", "الجمعة"], ["Saturday", "السبت"]
         ]
         let week = Calendar(identifier: .gregorian)
-        var text = p.text
+        var text = won(p.text)
         for (i, some) in names.enumerated() {
             let back = (week.component(.weekday, from: day) - 1 - i + 7) % 7, date = week.date(byAdding: .day, value: -back, to: day)!
             for name in some {

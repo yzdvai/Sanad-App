@@ -7,6 +7,8 @@ cp -R Sources "$work/"
 # The copy can set what only the store may change in the real app.
 sed -i '' -e 's/private(set) //' -e 's/^    @ObservationIgnored private /    @ObservationIgnored /' -e 's/^    private var /    var /' "$work/Sources/App/Store.swift"
 sed -i '' 's/        .onAppear { store.look() }/        .task { await Pictures.start(store) }/' "$work/Sources/App/App.swift"
+# GitHub's Mac has 7 GB. The pictures show what a Mac with 8 GB shows.
+sed -i '' 's/static let memory = .*/static let memory = 8/' "$work/Sources/Agents/Model.swift"
 app="$work/Pictures.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources" "$out"
 xcrun swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 "$work"/Sources/*/*.swift tests/Pictures.swift -o "$app/MacOS/Sanad"

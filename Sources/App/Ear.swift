@@ -20,7 +20,7 @@ enum Ear {
     /// It loads while a person speaks, so the words come right after.
     @discardableResult static func load() async throws -> Engine.Line {
         guard let files = shelf.paths else { throw Bad.download }
-        do { return try await Engine.ear.open(["-m", files[0], "--mmproj", files[1], "-np", "1", "-c", "2048", "--no-warmup"]) } catch {
+        do { return try await Engine.ear.open(["-m", files[0], "--mmproj", files[1], "-np", "1", "-c", "2048"]) } catch {
             throw error is CancellationError ? error : Bad.broken
         }
     }
