@@ -1,3 +1,5 @@
 Sanad.zip
 .build/
 .DS_Store
+engine/sanad-engine
+engine/LICENSE-llama.cpp.txt
