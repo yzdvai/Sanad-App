@@ -2,40 +2,20 @@
 import Foundation
 
 extension Flow {
-    static func west(_ text: String) -> String {
+    nonisolated static func west(_ text: String) -> String {
         String(
             text.map { c -> Character in
                 if let v = c.unicodeScalars.first?.value, (0x660...0x669).contains(v) { return Character(String(v - 0x660)) }; return c
             })
     }
     /// Numbers as they are compared: 1,200 and ١٢٠٠ are the same.
-    static func numbers(_ text: String) -> Set<String> {
+    nonisolated static func numbers(_ text: String) -> Set<String> {
         let west = Self.west(text).replacingOccurrences(of: "(?<=[0-9])[,٬](?=[0-9]{3})", with: "", options: .regularExpression)
         let find = try! NSRegularExpression(pattern: "[0-9]+(?:[.٫][0-9]+)?"), all = west as NSString
         return Set(
             find.matches(in: west, range: NSRange(location: 0, length: all.length)).map {
                 all.substring(with: $0.range).replacingOccurrences(of: "٫", with: ".")
             })
-    }
-    /// The full dates in a text, as 2026-12-29.
-    static func dates(_ text: String) -> [String] {
-        let months = [
-            ["january", "jan", "يناير"], ["february", "feb", "فبراير"], ["march", "mar", "مارس"], ["april", "apr", "أبريل", "ابريل"],
-            ["may", "مايو"], ["june", "jun", "يونيو"], ["july", "jul", "يوليو"], ["august", "aug", "أغسطس", "اغسطس"],
-            ["september", "sep", "سبتمبر"], ["october", "oct", "أكتوبر", "اكتوبر"], ["november", "nov", "نوفمبر"],
-            ["december", "dec", "ديسمبر"]
-        ]
-        let t = west(text).lowercased() as NSString, names = months.flatMap { $0 }.joined(separator: "|"),
-            find = try! NSRegularExpression(
-                pattern:
-                    "(?:([0-9]{1,2}) (\(names))(?: ?[/(] ?[^0-9/()]{3,14}\\)?)?|(\(names)) ([0-9]{1,2}))(?:st|nd|rd|th)?[,،]? (20[0-9]{2})")
-        return find.matches(in: t as String, range: NSRange(location: 0, length: t.length)).compactMap { m in
-            func part(_ i: Int) -> String? { m.range(at: i).location == NSNotFound ? nil : t.substring(with: m.range(at: i)) }
-            guard let name = part(2) ?? part(3), let month = months.firstIndex(where: { $0.contains(name) }),
-                let day = (part(1) ?? part(4)).flatMap({ Int($0) }), let year = part(5)
-            else { return nil }
-            return String(format: "%@-%02d-%02d", year, month + 1, day)
-        }
     }
     func holds(_ text: String, _ p: Page, line: Bool = false) -> [String] {
         // The right day with the wrong year is a mistake too.
@@ -176,7 +156,7 @@ extension Flow {
     static let later =
         "\\b(will|going to|expected to|set to|due to|scheduled to|planned to)\\b|(^| )(سوف|راح|من المتوقع|من المقرر|س[يت](صبح|كون|فتتح|فتح|كتمل|نتهي))"
     /// The summary and the headline may only use numbers and dates that are in the sources. What is wrong is returned.
-    func check(_ d: inout Draft, _ use: [Page]) -> String? {
+    func check(_ d: inout Draft, _ use: [Page], _ most: Camp? = nil) -> String? {
         if file == nil { d.head = noYear(d.head, use); d.summary = noYear(d.summary, use) }
         // "Is it the tallest?" is not a yes when it only will be.
         if file == nil, d.tone == .yes, yes || claim, asks(Self.most) || asks(Self.already), !asks(Self.later),
@@ -264,6 +244,12 @@ extension Flow {
             }
         }
         if !d.summary.isEmpty && d.summary.mostlyArabic != arabic { return "it was in the wrong language. \(tongue)" }
+        // The headline says what most sites say, when that is a date or a number.
+        if let most, !yes, case let day = Day.read(most.answer), !day.days.isEmpty || !Self.numbers(day.rest).isEmpty,
+            !most.notes.contains(where: { Self.says($0.answer, in: d.head) })
+        {
+            return "most sites answer \"\(most.answer)\" (\(most.sites.count) sites), and short_answer does not. Put that in short_answer."
+        }
         return nil
     }
     static let over =
@@ -273,9 +259,11 @@ extension Flow {
     ]
     static let past = ["Sanad only found dates that have passed, and not the next one.", "وجد سند مواعيد مضت فقط، ولم يجد الموعد القادم."]
     /// The second try is still wrong: code takes out what can't be trusted.
-    func mend(_ d: inout Draft, _ why: String) {
+    func mend(_ d: inout Draft, _ why: String, _ most: Camp? = nil) {
         guard let first = d.points.first else { return }
-        if why.hasPrefix("no source says this about") {
+        if why.hasPrefix("most sites"), let most {
+            d.head = Match.cut(most.notes[0].text, 16)
+        } else if why.hasPrefix("no source says this about") {
             d.found = false
         } else if why.hasPrefix("no source names the day") {
             d.tone = .mixed; d.head = arabic ? "لا مصدر يذكر هذا التاريخ" : "No source gives this date"

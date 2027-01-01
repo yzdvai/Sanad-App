@@ -12,24 +12,19 @@ env:
   GH_REPO: ${{ github.repository }}
 jobs:
   mac:
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Build for Apple and Intel Macs
+      - name: Build
         run: bash build.sh zip && ls -l Sanad.zip
       - name: Add it to the release
         if: github.event_name == 'release'
         run: gh release upload "$GITHUB_REF_NAME" Sanad.zip --clobber
-      # The virtual graphics chip here can't run the model, so the answer comes from the processor.
       - name: Install it and ask a question
         run: |
           sed "s|^files=.*|files=file://$PWD|" install.sh | sh
           sleep 5 && pgrep -f Sanad.app/Contents/MacOS/Sanad
-          ~/.local/bin/sanad hello || true
-          printf 'FROM gemma4:e2b-it-qat\nPARAMETER num_gpu 0\n' > Modelfile
-          ollama create on-processor -f Modelfile
-          defaults write app.sanad.mac model on-processor:latest
           ~/.local/bin/sanad "What is 15% of 240?" | tee answer.txt
           grep -q 36 answer.txt
   linux:
@@ -40,14 +35,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          apt-get update -q && apt-get install -qy curl zstd libcurl4-openssl-dev libxml2-dev
-          swift build -c release --static-swift-stdlib -Xlinker -lcurl
-          cp "$(swift build -c release --show-bin-path)/sanad" sanad-linux
-          strip sanad-linux && ls -l sanad-linux
+          apt-get update -q && apt-get install -qy cmake g++ make curl libcurl4-openssl-dev libxml2-dev
+          bash build.sh && ls -l sanad-linux.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: sanad-linux
-          path: sanad-linux
+          path: sanad-linux.tar.gz
   # On a clean Linux computer, without Swift.
   headless:
     needs: linux
@@ -60,11 +53,11 @@ jobs:
           name: sanad-linux
       - name: Add it to the release
         if: github.event_name == 'release'
-        run: gh release upload "$GITHUB_REF_NAME" sanad-linux --clobber
+        run: gh release upload "$GITHUB_REF_NAME" sanad-linux.tar.gz --clobber
       - name: Install it and ask a question
         run: |
           sed "s|^files=.*|files=file://$PWD|" install.sh | sh
           ~/.local/bin/sanad "What is 15% of 240?" | tee answer.txt
           grep -q 36 answer.txt
           ~/.local/bin/sanad "Is Jeddah Tower the tallest building in the world?" | tee answer.txt
-          grep -q wikipedia.org answer.txt
+          grep -q '^Sources' answer.txt

@@ -16,6 +16,16 @@ if [ -z "$SDKROOT" ] && [ -d "$kits" ] && [ "$(xcrun --show-sdk-version 2>/dev/n
 fi
 
 [ -x engine/sanad-engine ] || bash engine/build.sh
+if [ "$(uname -s)" = Linux ]; then
+    # The command "sanad" and its engine, which also run where Swift is not installed.
+    swift build -c release --static-swift-stdlib -Xlinker -lcurl
+    work="$(mktemp -d)"
+    cp "$(swift build -c release --show-bin-path)/sanad" engine/sanad-engine engine/LICENSE-llama.cpp.txt "$work/"
+    strip "$work/sanad"
+    tar -czf sanad-linux.tar.gz -C "$work" sanad sanad-engine LICENSE-llama.cpp.txt
+    echo "Done: sanad-linux.tar.gz"
+    exit
+fi
 work="$(mktemp -d)"
 app="$work/Sanad.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

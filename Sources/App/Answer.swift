@@ -68,7 +68,7 @@ struct AnswerView: View {
                         parts.summary
                     } else {
                         parts.headline.padding(.bottom, 22)
-                        parts.summary.padding(.bottom, 20)
+                        if !report.summary.en.isEmpty { parts.summary.padding(.bottom, 20) }
                         ForEach(Array(parts.groups.enumerated()), id: \.offset) { _, group in
                             if let title = group.title { parts.heading(title, group.tone).padding(.top, 20).padding(.bottom, 11) }
                             ForEach(Array(group.points.enumerated()), id: \.offset) { _, p in fact(p, parts.source(p)) }

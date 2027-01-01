@@ -37,14 +37,33 @@ extension Keys {
         func makeAsyncIterator() -> Lines { self }
     }
     extension URLSession {
-        private static let patient: URLSession = {
-            let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 3600; return URLSession(configuration: c)
-        }()
+        /// Swift's own network code keeps a processor busy on Linux while it waits for the model, so curl asks the engine.
         func bytes(for request: URLRequest) async throws -> (Lines, URLResponse) {
-            // A small server can need minutes before its first word.
-            var request = request; request.timeoutInterval = 3600
-            let (all, answer) = try await Self.patient.data(for: request)
-            return (Lines(left: String(decoding: all, as: UTF8.self).split(separator: "\n")), answer)
+            func safe(_ t: String) -> String { t.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+            let all = (request.allHTTPHeaderFields ?? [:]).map { "header = \"\($0): \(safe($1))\"" } + [
+                "url = \"\(request.url!.absoluteString)\"",
+                "data-raw = \"\(safe(String(decoding: request.httpBody ?? Data(), as: UTF8.self)))\"",
+            ]
+            let curl = Process(), into = Pipe(), out = Pipe()
+            curl.executableURL = URL(fileURLWithPath: "/usr/bin/env"); curl.arguments = ["curl", "-sS", "--noproxy", "*", "-K", "-"]
+            curl.standardInput = into; curl.standardOutput = out; curl.standardError = FileHandle.nullDevice
+            let data = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Data, Error>) in
+                    Thread.detachNewThread {
+                        do {
+                            try curl.run()
+                            try into.fileHandleForWriting.write(contentsOf: Data(all.joined(separator: "\n").utf8))
+                            try into.fileHandleForWriting.close()
+                            let data = try out.fileHandleForReading.readToEnd() ?? Data()
+                            curl.waitUntilExit()
+                            if curl.terminationStatus == 0 { done.resume(returning: data) } else { done.resume(throwing: URLError(.networkConnectionLost)) }
+                        } catch { done.resume(throwing: error) }
+                    }
+                }
+            } onCancel: {
+                if curl.isRunning { curl.terminate() }
+            }
+            return (Lines(left: String(decoding: data, as: UTF8.self).split(separator: "\n")), URLResponse(url: request.url!, mimeType: nil, expectedContentLength: 0, textEncodingName: nil))
         }
     }
 #endif

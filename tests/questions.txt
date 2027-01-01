@@ -1,0 +1,26 @@
+When did the Riyadh Metro open to the public?	2024
+متى افتتح مترو الرياض للجمهور؟	2024
+متى سُمح للمرأة بقيادة السيارة في السعودية؟	2018
+كم نسبة ضريبة القيمة المضافة في السعودية؟	15|١٥
+Which city will host Expo 2030?	Riyadh
+من سيستضيف كأس العالم 2034؟	السعودية
+When is Saudi Founding Day, and which year does it mark?	22.*1727|1727.*22
+متى يوم العلم السعودي؟	11 مارس|١١ مارس
+How many people live in Saudi Arabia according to the 2022 census?	32\.[12]
+Who was the first Saudi woman in space?	Barnawi
+من هو أول رائد فضاء سعودي؟	سلطان بن سلمان
+How long is the King Fahd Causeway?	25
+متى أصبح الملك سلمان ملكًا؟	2015
+What was the first Saudi site on the UNESCO World Heritage List?	Hegra|Mada|Hijr
+كم سعر تذكرة مترو الرياض لمدة ساعتين؟	4|٤|أربعة
+How many stations does the Riyadh Metro have?	85
+Where will the 2027 AFC Asian Cup be played?	Saudi
+Did Saudi Arabia beat Argentina at the 2022 World Cup?	^Yes
+هل فازت السعودية على الأرجنتين في كأس العالم 2022؟	^نعم
+The Riyadh Metro is the longest metro in the world	^(False|No source)|not the longest
+Saudi Arabia withdrew from hosting the 2034 World Cup	^(False|No|Sources)
+السعودية تلغي ضريبة القيمة المضافة	^(غير صحيح|لا|تقول)
+Saudi Arabia hosted the G20 summit in 2020	^True
+السعودية سمحت بفتح دور السينما في 2018	^(صحيح|تقول)
+The Great Wall of China can be seen from the Moon with the naked eye	^False
+متى يبدأ شهر رمضان 2027؟	فبراير|شباط

@@ -56,7 +56,9 @@ import SwiftUI
                 store.screen = .home; say(p, memory(), "MB")
             }
         }
-        store.lang = .en; (NSApp.delegate as? AppDelegate)?.take?("  Words from another app  "); await wait(0.3); say("from another app:", store.text)
+        store.lang = .en; let board = NSPasteboard(name: .init("sanad-test")); board.clearContents(); board.setString("  Words from another app  ", forType: .string)
+        var none: NSString = ""; (NSApp.servicesProvider as? AppDelegate)?.askSanad(board, userData: "", error: &none)
+        await wait(0.5); say("from another app:", store.text); await shot("from-another-app")
         for (i, r) in all.enumerated() {
             try? Export.pdf(r, r.shown(.en)).write(to: folder.appendingPathComponent("answer-\(i).pdf"))
             try? Export.word(r, r.shown(.en)).write(to: folder.appendingPathComponent("answer-\(i).docx"))

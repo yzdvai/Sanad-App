@@ -70,7 +70,7 @@ private struct Looks: View {
                         HStack(spacing: 12) {
                             Group {
                                 if !one.done {
-                                    ProgressView().controlSize(.small).scaleEffect(0.7).tint(.white)
+                                    ProgressView().controlSize(.small).scaleEffect(0.7).environment(\.colorScheme, .dark)
                                 } else if one.says != nil {
                                     Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.gold)
                                 } else {

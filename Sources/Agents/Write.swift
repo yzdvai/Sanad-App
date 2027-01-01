@@ -7,9 +7,10 @@ extension Flow {
         let use = pages.filter { p in facts.contains { $0.n == p.n } }
         return try await turn("write", Two("Writing the answer", "يكتب الجواب")) { meter -> (Draft, Two) in
             var d = try await self.write(facts, notes, use, nil, meter)
-            if let wrong = self.check(&d, use) {
+            let most = self.clear(notes)
+            if let wrong = self.check(&d, use, most) {
                 d = try await self.write(facts, notes, use, wrong, meter)
-                if let still = self.check(&d, use) { self.mend(&d, still) }
+                if let still = self.check(&d, use, most) { self.mend(&d, still, most) }
             }
             // A price of years ago is not the price now.
             if self.file == nil, !self.claim, self.asks("price|cost|how much|\\bfees?\\b|سعر|بكم|رسوم|تكلفة"),

@@ -26,6 +26,7 @@ import Foundation
         sanad "question"             ask one question, in English or Arabic
         sanad report.txt "question"  ask about a file or a link. Without a question, it is summarized
         sanad check report.txt       check every claim in a file, a link or a text
+        sanad model                  choose the AI model
         sanad key                    add a free key from tavily.com, for more sources
         """
     static func run(_ words: [String]) async -> Bool {
@@ -37,6 +38,7 @@ import Foundation
             }
             Keys.save(key); print("Saved."); return true
         }
+        if words.first == "model", words.count < 3 { return await choose(words.dropFirst().first.flatMap { Int($0) }) }
         do {
             let name = try await model()
             if words.isEmpty { await talk(name); return true }
@@ -51,12 +53,33 @@ import Foundation
     private static func model() async throws -> String {
         let chosen = UserDefaults.standard.string(forKey: "model").flatMap(Brain.mind)
         if let one = ([chosen].compactMap { $0 } + Brain.list).first(where: { $0.here && $0.fits }) { return one.name }
-        let best = Brain.best; var last = -1
-        try await best.shelf.get { part in
+        try await get(Brain.best); return Brain.best.name
+    }
+    private static func get(_ one: Mind) async throws {
+        var last = -1
+        try await one.shelf.get { part in
             let now = Int(part * 100)
-            if now > last { last = now; note("\(moves ? "\r\u{1B}[2K" : "")Downloading \(best.name) once, \(best.size): \(now)%\(moves ? "" : "\n")") }
+            if now > last, moves || now % 10 == 0 {
+                last = now; note("\(moves ? "\r\u{1B}[2K" : "")Downloading \(one.name) once, \(one.size): \(now)%\(moves ? "" : "\n")")
+            }
         }
-        note("\n"); return best.name
+        note("\n")
+    }
+    /// The models that can be used, or a change to one of them.
+    private static func choose(_ n: Int?) async -> Bool {
+        if let n, Brain.list.indices.contains(n - 1) {
+            let one = Brain.list[n - 1]
+            if !one.fits { fail(Trouble.big(one.name)); return false }
+            do { if !one.here { try await get(one) } } catch { fail(error); return false }
+            UserDefaults.standard.set(one.name, forKey: "model"); UserDefaults.standard.synchronize()
+        }
+        let now = UserDefaults.standard.string(forKey: "model") ?? Brain.list.first { $0.here && $0.fits }?.name
+        for (i, one) in Brain.list.enumerated() {
+            let state = !one.fits ? "needs \(one.needs) GB of memory" : one.name == now && one.here ? "in use" : one.here ? "here" : one.size
+            print("\(i + 1). \(one.name)  " + dim(state))
+        }
+        if n == nil { print(dim("Choose one with its number: sanad model 1")) }
+        return true
     }
     private static func talk(_ name: String) async {
         print(bold("Sanad") + dim("  Ask a question or paste a claim. Press Return on an empty line to leave."))

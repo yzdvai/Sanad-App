@@ -123,22 +123,13 @@ extension Flow {
 
     // MARK: Comparing
 
-    /// Two short answers are the same when one holds the other: "1 December 2024" and "December 2024", "15%" and "15% since 2020".
-    static func agree(_ a: String, _ b: String) -> Bool {
-        // 01 and 1 are one number.
-        func words(_ t: String) -> Set<String> { Set(Match.words(west(t)).map { Int($0).map(String.init) ?? $0 }) }
-        let x = words(a), y = words(b)
-        if x.isEmpty || y.isEmpty { return a.plain == b.plain }
-        if x.isSubset(of: y) || y.isSubset(of: x) { return true }
-        let n = numbers(a), m = numbers(b)
-        if !n.isEmpty || !m.isEmpty { return n == m && (!n.isEmpty && max(Match.share(x, y), Match.share(y, x)) >= 0.4) }
-        return max(Match.share(x, y), Match.share(y, x)) >= 0.6
-    }
     struct Camp { var answer: String, notes: [Note], sites: Set<String>, newest: String }
     /// The notes of one part, in groups that say the same. The group with the most sites comes first, then the one with the newest page.
     func camps(_ notes: [Note]) -> [Camp] {
         var all: [Camp] = []
-        for n in notes where !n.answer.isEmpty {
+        // The fullest dates come first: "2018" belongs to "24 June 2018", and not the other way round.
+        func known(_ n: Note) -> Int { Day.read(n.answer).days.map(\.known).max() ?? 0 }
+        for n in notes.filter({ !$0.answer.isEmpty }).enumerated().map({ ($0.offset, known($0.element), $0.element) }).sorted(by: { ($1.1, $0.0) < ($0.1, $1.0) }).map(\.2) {
             let p = pages[n.n - 1]
             if let i = all.firstIndex(where: { Self.agree($0.answer, n.answer) }) {
                 all[i].notes.append(n); all[i].sites.insert(p.site); all[i].newest = max(all[i].newest, p.date)
@@ -147,6 +138,12 @@ extension Flow {
             }
         }
         return all.sorted { $0.sites.count != $1.sites.count ? $0.sites.count > $1.sites.count : $0.newest > $1.newest }
+    }
+    /// What at least two sites say, and clearly more of them than say anything else.
+    func clear(_ notes: [Note]) -> Camp? {
+        let all = camps(notes)
+        guard !claim, file == nil, let first = all.first, first.sites.count > 1, notes.allSatisfy({ $0.part == first.notes[0].part }) else { return nil }
+        return all.count < 2 || all[1].sites.count * 2 <= first.sites.count ? first : nil
     }
     func sites(_ notes: [Note], _ stand: Stand) -> Set<String> { Set(notes.filter { $0.stand == stand }.map { pages[$0.n - 1].site }) }
     /// Whether more reading would change nothing.
