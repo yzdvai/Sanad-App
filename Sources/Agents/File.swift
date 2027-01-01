@@ -98,7 +98,7 @@ extension Flow {
             let some = (a["claims"] as? [[String: Any]] ?? []).map {
                 One(text: self.clean($0["text"]), en: self.clean($0["search_english"]), ar: self.clean($0["search_arabic"]))
             }.filter { $0.text.count > 10 }
-            return (some, Two("\(some.count) claims", "\(some.count) ادعاءات"))
+            return (some, Say.claims(some.count))
         }
         guard !all.isEmpty else {
             var a = nothing(); a.head = arabic ? "لا ادعاءات يمكن التحقق منها" : "No claims that can be checked"
@@ -153,7 +153,7 @@ extension Flow {
             : [good > 0 ? "\(good) true" : nil, bad > 0 ? "\(bad) false" : nil, open > 0 ? "\(open) not confirmed" : nil].compactMap { $0 }
                 .joined(separator: ", ")
         return Answer(
-            way: .report, head: (arabic ? "\(n) ادعاءات: " : "\(n) claim\(n == 1 ? "" : "s"): ") + head, tone: bad > 0 ? .no : open > 0 ? .mixed : .yes,
+            way: .report, head: (arabic ? Say.claims(n).ar : Say.claims(n).en) + ": " + head, tone: bad > 0 ? .no : open > 0 ? .mixed : .yes,
             summary: arabic
                 ? "بحث سند عن كل ادعاء وحده، وقارن ما تقوله المصادر عنه." : "Sanad searched for each claim by itself, and compared what the sources say about it.",
             points: points, sources: sources, limited: limited, read: pages.count)

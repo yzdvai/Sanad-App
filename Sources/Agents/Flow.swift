@@ -59,7 +59,7 @@ struct Answer {
     var before: (question: String, answer: String)?
     /// The pages that were read, in their order. `pool` has the ones that were only found.
     var pages: [Page] = [], pool: [Page] = []
-    var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", claim = false, yes = false, happened = false,
+    var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", claim = false, heard = false, yes = false, happened = false,
         lately = false, death = false, event = false, coming = false, limited = false, spent = false
     /// The searches so far, so none is done twice.
     var asked: [String] = []
@@ -99,6 +99,7 @@ struct Answer {
             question = Two("Summarize this text", "لخص هذا النص")[arabic ? .ar : .en]
         }
         if aim == .claims { return try await claims() }
+        if file == nil, let told = Request.heard(question) { question = told; heard = true }
         let words = Request(question)
         // A greeting or a sum needs no Router and no search.
         if file == nil, aim == .auto, words.talk { return try await direct() }

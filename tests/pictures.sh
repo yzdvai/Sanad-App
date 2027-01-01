@@ -13,10 +13,15 @@ xcrun swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0
 cp Info.plist "$app/"
 plutil -replace CFBundleIdentifier -string app.sanad.pictures "$app/Info.plist"
 cp -R Fonts "$app/Resources/"
-codesign --force --sign - "$work/Pictures.app"
-SANAD_PICTURES="$out" "$app/MacOS/Sanad" >"$out/log.txt" 2>&1 &
+cp engine/sanad-engine "$app/MacOS/"
+codesign --force --deep --sign - "$work/Pictures.app"
+# Two recordings for the mic, spoken by the Mac itself.
+say -v '?' | grep -E "ar_|en_US" | head -5 || true
+say --data-format=LEI16@16000 -o "$work/en.wav" "When did the Riyadh Metro open to the public?" || true
+say -v Majed --data-format=LEI16@16000 -o "$work/ar.wav" "متى افتتح مترو الرياض للجمهور؟" || true
+SANAD_HEAR="$(ls "$work"/*.wav 2>/dev/null | tr '\n' ' ')" SANAD_PICTURES="$out" "$app/MacOS/Sanad" >"$out/log.txt" 2>&1 &
 p=$!
-for i in $(seq 240); do kill -0 $p 2>/dev/null || break; sleep 1; done
+for i in $(seq 400); do kill -0 $p 2>/dev/null || break; sleep 1; done
 kill $p 2>/dev/null || true
 cat "$out/log.txt"
 grep -q "PICTURES DONE" "$out/log.txt"

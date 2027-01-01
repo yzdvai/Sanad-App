@@ -37,9 +37,10 @@ extension Flow {
         // So is "Postponement of the final exams": typed like a headline, it asks whether that happened.
         let unsure = question.contains("?") || question.contains("؟")
         event = !words.asks && !words.report && !unsure && words.event
-        let kind = death || event ? "claim" : a["kind"] as? String ?? "fact"
+        var kind = death || event ? "claim" : a["kind"] as? String ?? "fact"
+        if kind == "fact", words.states { kind = "claim" }
         r.way = aim == .sum || aim == .auto && (words.report || kind == "report" && !words.asks && !words.small) ? .report : .fact
-        r.claim = r.way == .fact && (words.checks || kind == "claim" && !words.asks && !unsure)
+        r.claim = r.way == .fact && (heard || words.checks || kind == "claim" && !words.asks && !unsure)
         yes = words.yes; happened = words.happened; claim = r.claim
         let time = a["time"] as? String ?? "any"
         // "The last final" is not news. A question is about the last days only when its words say so; otherwise the second search looks at the last month.
@@ -59,7 +60,8 @@ extension Flow {
         r.searches = mine.filter { $0.count > 2 && seen.insert($0.lowercased()).inserted }
         if r.way == .fact, !r.claim, r.place.isEmpty {
             let some = (a["parts"] as? [String] ?? []).map(clean).filter { $0.count > 8 && $0.mostlyArabic == arabic }
-            if some.count > 1 { r.parts = some }
+            // "When is it, and which year does it mark?" A small model can miss that this asks two things.
+            if some.count > 1 { r.parts = some } else if let two = Request.two(question) { r.parts = two }
         }
         coming = r.place.isEmpty && r.way == .fact && !r.claim && recent == nil && words.coming && (time == "future" || words.next)
         meant = r.searches.first { $0.isArabic == arabic } ?? ""
@@ -85,6 +87,32 @@ struct Request {
             with: "?",
             options: [.regularExpression, .caseInsensitive])
         return t.count < 8 ? s : t == s ? s : s.isArabic ? t.dropLast() + "؟" : t
+    }
+    /// "Someone told me that Jeddah Tower is open. True?" is a claim, and the words around it say nothing.
+    static func heard(_ s: String) -> String? {
+        let before =
+            "^\\s*((i|we) ('ve |have |just )*(heard|read|saw|was told|got told)( (on|in|from) [a-z]+)?|(someone|somebody|a friend|my [a-z]+|people|they|everyone)( (keeps?|are|is|have|has))? (told me|sa(id|ys?|ying)|claims?|sent me)|(انا )?(سمعت|قريت|قرأت|شفت|وصلني|وصلتني|يقولون|يقال|قالوا( لي)?|(واحد|صديقي|زميلي|الناس) (قال|يقول|يقولون)( لي)?))( that| [إاأ]ن| [إاأ]نه)?[,:،]?\\s+",
+            after =
+            "[\\s,.،!؟?-]*(((is|isn't|are) (that|this|it|they) |really |so )?(true|real|right|correct|legit)( or (not|false|fake))?|(هل )?(هذا|هذي|هذه|الكلام|الخبر|هالكلام)* ?(صحيح|صح|صدق|حقيقي|صادق)( (أم|ام|ولا|أو|او) (لا|كذب))?)\\s*[?؟]+\\s*$"
+        guard let end = s.range(of: after, options: [.regularExpression, .caseInsensitive]), end.lowerBound > s.startIndex else { return nil }
+        var t = String(s[..<end.lowerBound])
+        if let start = t.range(of: before, options: [.regularExpression, .caseInsensitive]) { t.removeSubrange(start) }
+        t = t.trimmingCharacters(in: CharacterSet(charactersIn: " .,،!-\n"))
+        // "Is the metro open, is that true?" is a question already.
+        return t.split(separator: " ").count > 1 && !Request(t).asks ? t.prefix(1).uppercased() + t.dropFirst() : nil
+    }
+    /// Two questions in one, where the words show it. The second one keeps the first beside it, because "it" means something there.
+    static func two(_ s: String) -> [String]? {
+        guard Request(s).asks,
+            let cut = s.range(
+                of: "[,،]?\\s+and (what|how|when|where|who|which|why)\\b|[,،]?\\s+و(كم|ما هو|ما هي|ماهو|متى|أين|اين|كيف|لماذا|في أي|من هو)(?= )",
+                options: [.regularExpression, .caseInsensitive])
+        else { return nil }
+        func trim(_ t: some StringProtocol) -> String { t.trimmingCharacters(in: CharacterSet(charactersIn: " ,،?؟.")) }
+        let mark = s.isArabic ? "؟" : "?", first = trim(s[..<cut.lowerBound])
+        let second = trim(s[cut.lowerBound...]).replacingOccurrences(of: "^(and |و)", with: "", options: [.regularExpression, .caseInsensitive])
+        guard first.split(separator: " ").count > 2, second.split(separator: " ").count > 1 else { return nil }
+        return [first + mark, second + mark + " (" + first + mark + ")"]
     }
     /// "Is this news true?", with a file: nothing else is asked, so the file's own news is in doubt.
     static func doubts(_ s: String) -> Bool {
@@ -134,7 +162,8 @@ struct Request {
     var checks: Bool {
         has([
             " is it true", " is it real", " true that ", " fact check", " هل صحيح", " هل حقا", " صحيح ان ", " هل فعلا", " حقيقه خبر",
-            " تحقق من "
+            " تحقق من ", " is that true", " is this true", " is that real", " is that right", " is that correct", " صحيح الكلام", " هذا صحيح",
+            " الكلام صحيح", " الخبر صحيح", " صدق ان "
         ])
     }
     /// Arabic headlines start with what happened: "تأجيل", "استهداف".
@@ -195,5 +224,24 @@ struct Request {
         ]) || report && has(["latest", " اخر "])
     }
     var next: Bool { has([" next ", "upcoming", "القادم", "المقبل", "when will", "when is the"]) }
-    var coming: Bool { has(["what time", "when is", "when does", "when will", " next ", "upcoming", " متي ", "موعد", "القادم", "المقبل"]) }
+    var coming: Bool {
+        has(["what time", "when is", "when does", "when will", " next ", "upcoming", " متي ", "موعد", "القادم", "المقبل"])
+            // "متى افتتح؟" asks about the past.
+            && text.range(
+                of:
+                    " متي (تم|كان|صار|بدا|افتتح|فتح|تاسس|ولد|توفي|مات|فاز|اصبح|سمح|اقيم|انتهي?|دخل|انضم|وقع|حدث|حصل|اعلن|استضاف|انطلق|اطلق|بني|تولي?|تزوج|رفع|الغي|تاجل|نشر|صدر|تاهل|وصل|خرج|ترك|رحل|اكتشف|استقل|توحد)(ت|وا)? ",
+                options: .regularExpression) == nil
+    }
+    /// An English sentence that says something, like "Saudi Arabia hosted the G20 in 2020". It asks nothing and orders nothing.
+    var states: Bool {
+        !asks && !text.contains("?") && !text.contains("؟") && text.split(separator: " ").count > 3
+            && ![
+                "tell", "give", "show", "write", "find", "list", "explain", "compare", "summarize", "summarise", "make", "get", "search", "look",
+                "please", "i", "we", "help", "check", "translate", "describe", "let", "provide", "create", "prepare", "my", "latest", "news"
+            ].contains(first)
+            && text.range(
+                of:
+                    "\\b(is|are|was|were|has|have|had|will|can|cannot|can't|does|doesn't|did|didn't|won|beat|lost|left|became|made|gave|took|died|bans?|wins?|hosts?|joins?|cancels?|closes?|opens?|withdraws?|withdrew|[a-z]{3,}ed)\\b",
+                options: .regularExpression) != nil
+    }
 }

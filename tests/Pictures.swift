@@ -63,7 +63,16 @@ import SwiftUI
             try? Export.pdf(r, r.shown(.en)).write(to: folder.appendingPathComponent("answer-\(i).pdf"))
             try? Export.word(r, r.shown(.en)).write(to: folder.appendingPathComponent("answer-\(i).docx"))
         }
-        store.text = ""; await wait(1); let a = spent(); await wait(10)
+        store.text = ""
+        // What the mic's model makes of these recordings.
+        if let list = ProcessInfo.processInfo.environment["SANAD_HEAR"]?.split(separator: " ").map(String.init), !list.isEmpty {
+            do { if !Ear.here { try await Ear.shelf.get { _ in } } } catch { say("the mic's model:", error) }
+            for file in list {
+                let from = Date(), sound = Ear.samples((try? Data(contentsOf: URL(fileURLWithPath: file))) ?? Data())
+                do { say("heard:", try await Ear.write(Ear.voice(sound) ?? []), String(format: "(%.1f s for %.1f s)", Date().timeIntervalSince(from), Double(sound.count) / 16000)) } catch { say("heard nothing:", file, error) }
+            }
+        }
+        await wait(1); let a = spent(); await wait(10)
         say("doing nothing:", String(format: "%.2f%% of one core,", (spent() - a) * 10), memory(), "MB")
         say("PICTURES DONE"); exit(0)
     }
@@ -130,7 +139,8 @@ import SwiftUI
                     ("Sample article three", "theguardian.com", "2026-12-29"),
                 ], read: 14),
             make(
-                2, 3, "Check the claims in this file", .report, "1 of 3 claims is false", .mixed, "", [
+                2, 3, "Check the claims in this file", .report, "3 claims: 1 true, 1 false, 1 not confirmed", .no,
+                "Sanad searched for each claim by itself, and compared what the sources say about it.", [
                     ("Sample source line: the metro opened on 1 December 2024.", "The Riyadh Metro opened in December 2024.", 1, .yes),
                     ("Sample source line: a two-hour ticket costs SAR 4.", "A ticket costs SAR 20.", 2, .no),
                     ("No source says it.", "A seventh line opens next month.", 0, .mixed),

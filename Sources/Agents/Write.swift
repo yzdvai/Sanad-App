@@ -8,7 +8,7 @@ extension Flow {
         return try await turn("write", Two("Writing the answer", "يكتب الجواب")) { meter -> (Draft, Two) in
             var d = try await self.write(facts, notes, use, nil, meter)
             let most = self.clear(notes)
-            if let wrong = self.check(&d, use, most) {
+            if let wrong = self.check(&d, use, most) ?? self.against(d, notes) {
                 d = try await self.write(facts, notes, use, wrong, meter)
                 if let still = self.check(&d, use, most) { self.mend(&d, still, most) }
             }
@@ -70,8 +70,17 @@ extension Flow {
                     : "No source reports this death. The newest story Sanad found is from \(day)."
                 d.points = [(p.title, p.n, nil)]
             }
+            d.summary = Self.fresh(d.summary, after: d.head)
             return (d, Two("Every line has a source", "لكل سطر مصدر"))
         }
+    }
+    /// The headline is above the summary, so a first sentence that only repeats it goes.
+    static func fresh(_ summary: String, after head: String) -> String {
+        let all = Match.lines(summary, least: 0), top = Match.words(bare(head))
+        guard all.count > 1, let first = all.first, case let words = Match.words(first), !words.isEmpty,
+            Match.share(words, top) > 0.7, numbers(first).isSubset(of: numbers(head))
+        else { return summary }
+        return all.dropFirst().joined(separator: " ")
     }
     static let dead = "\\b(died|dies|dead|death|passed away|توفي|توفى|وفاة|وفاه|مات|موت)\\b"
     /// News of one person's death. Not the Dead Sea, and not how many died.
@@ -87,6 +96,11 @@ extension Flow {
         let t = head.replacingOccurrences(
             of: ",? according to (one|a|some|multiple|several|the) sources?", with: "", options: [.regularExpression, .caseInsensitive])
         return t.hasSuffix(".") && !t.hasSuffix("..") ? String(t.dropLast()) : t
+    }
+    /// A summary that was cut off ends at its last full sentence.
+    static func whole(_ t: String) -> String {
+        guard t.count > 400, let last = t.last, !".!؟?»\"”)".contains(last), let end = t.lastIndex(where: { ".!؟?".contains($0) }) else { return t }
+        return String(t[...end])
     }
     /// A headline without its first yes or no.
     static func bare(_ head: String) -> String {
@@ -198,6 +212,9 @@ extension Flow {
                     )
             }
         }
+        // The sites are clearly on one side: then code has decided, and the model only writes it down.
+        let parts = Set(notes.map(\.part)).count, side = sided && parts == 1 ? judge(notes) : .mixed, known = side != .mixed
+        let told = "\(sites(notes, side == .yes ? .yes : .no).count) of the \(sites(notes, .yes).union(sites(notes, .no)).count) sites that settle it"
         let newest = use.map(\.date).max() ?? "", verdict = yes && !claim, ids = Array(1...facts.count)
         let now =
             recent == 3 && file == nil
@@ -218,28 +235,30 @@ extension Flow {
             ? try await fill(
                 """
                 You check a claim using only the sources below. Don't add anything from memory.
+                \(known ? "The claim is already decided: it is \(side == .yes ? "TRUE" : "FALSE"), by \(told). Write for that result." : """
                 claim_event: the exact event in the claim, in a few English words.
                 sources_event: what the sources say happened, in a few English words.
                 result: does claim_event itself appear in the sources? "\(Verdict.yes)" if they report it, even with more details. "\(Verdict.none)" if they only talk about other or smaller things, or about plans and wishes. "\(Verdict.no)" only if they deny it, or say something that can't be true at the same time\(death ? ", like something the person did after that" : "").
+                """)
                 keep: the numbers of the sources that show why the result is right, the best first. Leave out the ones about something else.
-                summary: \(death ? "say whether any source reports that this person died. Then the last thing the person did or said, with its date" : "2 or 3 short, simple sentences about the claim, only from the sources you keep. \(rule)")
-                headline: \(death ? "say whether there is any report that this person died, with the name, in at most 12 words." : "what the sources show about the claim itself, as one full sentence of at most 12 words.")
+                summary: \(death ? "say whether any source reports that this person died. Then the last thing the person did or said, with its date" : "2 or 3 short, simple sentences about the claim, only from the sources you keep. Say each thing once. \(rule)")
+                headline: \(death ? "say whether there is any report that this person died, with the name, in at most 12 words." : "what \(side == .no ? "is true instead" : "the sources show about the claim itself"), as one full sentence of at most 12 words.")
                 \(tongue)
                 """, "Claim: \(Match.cut(question, 250))\n\nSources:\n\(list)\(tally(notes))" + again(wrong),
-                [
+                (known ? [] : [
                     ("claim_event", Form.text(100)), ("sources_event", Form.text(140)),
-                    ("result", Form.one([Verdict.yes, Verdict.none, Verdict.no])), keep, summary, ("headline", head)
-                ], 500, meter)
+                    ("result", Form.one([Verdict.yes, Verdict.none, Verdict.no]))
+                ]) + [keep, summary, ("headline", head)], 500, meter)
             : try await fill(
                 """
                 You answer a question using only the sources below. Don't add anything from memory.
                 keep: the numbers of the sources that help to answer it, the best first. Leave out the ones about something else.
-                summary: the answer in 1 to 3 short, simple sentences, only from the sources you keep. \(rule)
-                \(verdict ? "answer: \"yes\" or \"no\" to the question exactly as it was asked. \"partly\" if it is true only in part. \"unknown\" if the sources don't say.\n" : "")short_answer: one full sentence of at most 14 words that answers the question, with the name, number or date that was asked for. If the sources don't give it, say that they don't say it.
+                summary: the answer in 1 to 3 short, simple sentences, only from the sources you keep. Say each thing once, and don't write "one source says". \(rule)
+                \(known ? "The answer is already decided: it is \(side == .yes ? "YES" : "NO"), by \(told). Write for that answer\(side == .no ? ", and say what is true instead" : "").\n" : verdict ? "answer: \"yes\" or \"no\" to the question exactly as it was asked. \"partly\" if it is true only in part. \"unknown\" if the sources don't say.\n" : "")short_answer: one full sentence of at most \(parts > 1 ? 22 : 14) words that answers \(parts > 1 ? "every part of the question, with each" : "the question, with the") name, number or date that was asked for. If the sources don't give it, say that they don't say it.
                 found: false only if the sources don't answer the question at all.\(now)\(next)
                 \(tongue)
                 """, "\(asking("Question"))\n\nSources:\n\(list)\(tally(notes))" + again(wrong),
-                [keep, summary] + (verdict ? [("answer", Form.one(["yes", "no", "partly", "unknown"]))] : []) + [
+                [keep, summary] + (verdict && !known ? [("answer", Form.one(["yes", "no", "partly", "unknown"]))] : []) + [
                     ("short_answer", head), ("found", Form.yes)
                 ], 400, meter)
         var seen = Set<Int>()
@@ -247,11 +266,13 @@ extension Flow {
             facts[$0 - 1]
         }
         var d = Draft(
-            head: Self.short(clean(a["headline"] ?? a["short_answer"])), summary: clean(a["summary"]), points: best.isEmpty ? facts : best)
+            head: Self.short(clean(a["headline"] ?? a["short_answer"])), summary: Self.whole(clean(a["summary"])), points: best.isEmpty ? facts : best)
         let bare = Self.bare(d.head)
         if claim {
             let asked = Request(question).asks || question.contains("?") || question.contains("؟")
-            var result = a["result"] as? String
+            var result = known ? side == .yes ? Verdict.yes : Verdict.no : a["result"] as? String
+            // A verdict that not one page gave is only the model's own idea.
+            if !known, result == Verdict.yes && sites(notes, .yes).isEmpty || result == Verdict.no && sites(notes, .no).isEmpty { result = Verdict.none }
             // "It hit this morning" is not false because it hit three years ago.
             if result == Verdict.no, recent == 3,
                 !d.points.contains(where: { pages[$0.n - 1].date > Web.days.string(from: Date().addingTimeInterval(-4 * 86400)) })
@@ -273,9 +294,11 @@ extension Flow {
             let proof = d.points.map { f in
                 f.text + " " + (Match.quote(f.text, title: pages[f.n - 1].title, text: pages[f.n - 1].text) ?? "")
             }.joined(separator: " ")
-            let whole = Match.missing(question, in: proof).isEmpty
+            let whole = known || Match.missing(question, in: proof).isEmpty
             switch result {
             case Verdict.yes where !whole: d.tone = .mixed; d.head = (arabic ? "تقول المصادر: " : "Sources say: ") + bare
+            case Verdict.yes where asks(Self.most) && narrows(bare + " " + (d.points.first?.text ?? "")):
+                d.tone = .mixed; d.head = (arabic ? "جزئيًا. " : "Only in part. ") + bare
             case Verdict.yes: d.tone = .yes; d.head = (asked ? arabic ? "نعم. " : "Yes. " : arabic ? "صحيح. " : "True. ") + bare
             // "False. The wall is visible is false" says it twice.
             case Verdict.no
@@ -355,11 +378,11 @@ extension Flow {
                         let t = p.text.lowercased(); return t.mostlyArabic || asked.allSatisfy(t.contains)
                     }
             let rains = pages.first?.site == "yr.no" ? wet(d.points.map(\.text)) : nil
-            switch rains.map({ $0 ? "yes" : "no" }) ?? a["answer"] as? String {
+            switch rains.map({ $0 ? "yes" : "no" }) ?? (known ? side == .yes ? "yes" : "no" : a["answer"] as? String) {
             // Yes needs one fact about the same thing: breathing oxygen says nothing about breathing on Mars. And a limit is not a plain yes: leaving international football is not leaving football.
             case "yes"
             where pages.first?.site != "yr.no"
-                && ((d.points.map { Match.missing(question, in: $0.text).count }.min() ?? 9) * 3 >= max(1, Match.words(question).count)
+                && (!known && (d.points.map { Match.missing(question, in: $0.text).count }.min() ?? 9) * 3 >= max(1, Match.words(question).count)
                     || narrows(d.head)):
                 d.tone = .mixed; d.head = bare
             // "It may lower it" is not a plain yes either.
@@ -369,10 +392,10 @@ extension Flow {
                     != nil
             }): d.tone = .mixed; d.head = bare
             // No needs a source about the same name: another company's showroom proves nothing.
-            case "no" where !named: d.found = false; d.summary = Self.closest[arabic ? 1 : 0]
+            case "no" where !named && !known: d.found = false; d.summary = Self.closest[arabic ? 1 : 0]
             // "Still?" is No only when a source says it ended: missing one friendly is not leaving the club.
             case "no"
-            where asksStill && file == nil
+            where asksStill && file == nil && !known
                 && !d.points.contains(where: { $0.text.range(of: Self.over, options: [.regularExpression, .caseInsensitive]) != nil }):
                 d.found = false; d.summary = Self.closest[arabic ? 1 : 0]
             case "yes": d.found = true; d.tone = .yes; d.head = (arabic ? "نعم. " : "Yes. ") + bare
@@ -393,10 +416,14 @@ extension Flow {
     }
     /// The headline limits the answer in a way the question did not.
     func narrows(_ head: String) -> Bool {
-        let limits =
-            "\\b(only|some|partly|partially|temporar\\w+|international|certain)\\b|(^| )(فقط|بعض|جزئي\\w*|مؤقت\\w*|دولي\\w*|الدولي)( |$)"
-        return head.range(of: limits, options: [.regularExpression, .caseInsensitive]) != nil
-            && question.range(of: limits, options: [.regularExpression, .caseInsensitive]) == nil
+        // Each pair is one limit in both languages, so "the longest driverless metro" does not prove "the longest metro".
+        let limits = [
+            "\\bonly\\b|(^| )فقط( |$)", "\\b(some|certain)\\b|(^| )بعض( |$)", "\\bpart(ly|ially)\\b|جزئي", "\\btemporar\\w+|مؤقت",
+            "\\binternational\\b|(^| )(ال)?دولي", "\\b(driverless|automated|autonomous)\\b|(بدون|دون|بلا) سائق|ذاتي|(^| )(ال)?آلي",
+            "\\bindoor\\b|مغلق", "\\b(arab world|middle east|region(al)?|gulf|gcc)\\b|العالم العربي|الشرق الأوسط|المنطقة|الخليج", "\\b(one of the|among the)\\b|(^| )(من بين|أحد|إحدى) "
+        ]
+        func has(_ t: String, _ words: String) -> Bool { t.range(of: words, options: [.regularExpression, .caseInsensitive]) != nil }
+        return limits.contains { has(head, $0) && !has(question, $0) }
     }
     func again(_ wrong: String?) -> String { wrong.map { "\n\nYour last answer had a problem: \($0) Write it again." } ?? "" }
     /// The facts in a form. "No source says so" is not a fact.

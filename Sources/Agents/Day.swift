@@ -97,6 +97,20 @@ struct Day: Hashable {
 }
 
 extension Flow {
+    /// "On Sunday" and "today" in a page of 1 December 2024 are days that have a date. Nil when the words have none, or the page has no date.
+    static func day(_ said: String, on date: String, ahead: Bool) -> String? {
+        guard let page = Web.days.date(from: date), Day.read(said).days.isEmpty else { return nil }
+        func has(_ words: String) -> Bool { said.range(of: words, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has("\\btoday\\b|^(هذا )?اليوم(?! ?(الوطني|العالمي))([ ،,.]|$)") { return date }
+        if has("\\byesterday\\b|(^| )[أا]مس( |$)") { return Web.days.string(from: page.addingTimeInterval(-86400)) }
+        if has("\\btomorrow\\b|(^| )غد[ًا]*( |$)") { return Web.days.string(from: page.addingTimeInterval(86400)) }
+        let names = ["sunday|الأحد|الاحد", "monday|الاثنين|الإثنين", "tuesday|الثلاثاء", "wednesday|الأربعاء|الاربعاء", "thursday|الخميس", "friday|الجمعة", "saturday|السبت"]
+        guard let wanted = names.firstIndex(where: has) else { return nil }
+        // News of Sunday is about the last one. A plan for Sunday is about the next one.
+        let now = Calendar(identifier: .gregorian).component(.weekday, from: page) - 1
+        let move = ahead ? (wanted - now + 7) % 7 : -((now - wanted + 7) % 7)
+        return Web.days.string(from: page.addingTimeInterval(Double(move) * 86400))
+    }
     /// The full dates in a text, as 2026-12-29.
     static func dates(_ text: String) -> [String] { Day.read(text).days.compactMap(\.full) }
     private static let counts: [String: String] = Dictionary(

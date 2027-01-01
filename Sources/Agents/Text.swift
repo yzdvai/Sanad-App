@@ -156,6 +156,10 @@ enum Say {
     static func parts(_ n: Int) -> Two {
         Two("\(n) part\(n == 1 ? "" : "s")", n == 1 ? "جزء واحد" : n == 2 ? "جزآن" : "\(number(n).ar) أجزاء")
     }
+    static func sites(_ n: Int) -> Two { Two("\(n) site\(n == 1 ? "" : "s")", n == 1 ? "موقع واحد" : n == 2 ? "موقعان" : "\(number(n).ar) مواقع") }
+    static func claims(_ n: Int) -> Two {
+        Two("\(n) claim\(n == 1 ? "" : "s")", n == 1 ? "ادعاء واحد" : n == 2 ? "ادعاءان" : "\(number(n).ar) ادعاءات")
+    }
     static func verdict(_ tone: Tone) -> Two {
         switch tone {
         case .yes: Two("True", "صحيح")

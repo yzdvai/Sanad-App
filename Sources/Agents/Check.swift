@@ -110,12 +110,15 @@ extension Flow {
     }
     static let relative =
         "\\b(today|tomorrow|tonight|yesterday)\\b|(^| )(اليوم|غدا|غدًا|غداً|الليلة|أمس|امس)( |[،,.:؛]|$)"
+    /// Words that mean nothing without the day they were written: "on Sunday", "last month".
+    static let loose = relative
+        + "|\\b(this|last|next) (week|month|year|january|february|march|april|may|june|july|august|september|october|november|december)\\b|\\b(sun|mon|tues|wednes|thurs|fri|satur)day\\b|هذا (الشهر|الأسبوع|العام)|(الأسبوع|الشهر|العام|يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر) (الماضي|المقبل|القادم)|يوم (الأحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت)"
     /// "Exams are postponed today", from a page of 2022: the line gets the date of its page.
     func dated(_ f: Fact) -> String {
         let p = pages[f.n - 1]
         guard file == nil, recent == nil, Self.dates(f.text).isEmpty, let day = Web.days.date(from: p.date),
             Date().timeIntervalSince(day) > 3 * 86400,
-            f.text.range(of: Self.relative, options: [.regularExpression, .caseInsensitive]) != nil,
+            f.text.range(of: Self.loose, options: [.regularExpression, .caseInsensitive]) != nil,
             f.text.range(of: "اليوم الوطني|\\b[a-z]+ today magazine", options: [.regularExpression, .caseInsensitive]) == nil
         else { return f.text }
         let date = (f.text.mostlyArabic ? Self.arabicDay : Self.day).string(from: day), end = f.text.hasSuffix(".") ? "." : ""
@@ -245,12 +248,23 @@ extension Flow {
         }
         if !d.summary.isEmpty && d.summary.mostlyArabic != arabic { return "it was in the wrong language. \(tongue)" }
         // The headline says what most sites say, when that is a date or a number.
-        if let most, !yes, case let day = Day.read(most.answer), !day.days.isEmpty || !Self.numbers(day.rest).isEmpty,
-            !most.notes.contains(where: { Self.says($0.answer, in: d.head) })
+        if let most, !yes, case let day = Day.read(most.answer),
+            !day.days.isEmpty || !Self.numbers(day.rest).isEmpty
+                ? !most.notes.contains(where: { Self.says($0.answer, in: d.head) })
+                // A name: not one of its words is there.
+                : most.answer.mostlyArabic == d.head.mostlyArabic && most.answer.split(separator: " ").count < 7
+                    && most.notes.allSatisfy({ Match.share(Match.words($0.answer), Match.words(d.head)) == 0 })
         {
             return "most sites answer \"\(most.answer)\" (\(most.sites.count) sites), and short_answer does not. Put that in short_answer."
         }
         return nil
+    }
+    /// Yes or no against what nearly all sites say.
+    func against(_ d: Draft, _ notes: [Note]) -> String? {
+        guard sided, !claim, d.found else { return nil }
+        let yes = sites(notes, .yes).count, no = sites(notes, .no).count, side = judge(notes)
+        guard side == .yes && d.tone == .no || side == .no && d.tone == .yes else { return nil }
+        return "\(max(yes, no)) sites say \(side == .yes ? "yes" : "no") to this question and \(min(yes, no)) say \(side == .yes ? "no" : "yes"), but your answer says the opposite."
     }
     static let over =
         "\\bleft\\b(?! (wing|foot|back|side|leg|arm|knee|ankle))|\\b(leaves|leaving|departed|departure|ended|expired|terminat\\w+|cancel\\w+|no longer|retired|resigned|stepped down|sacked|dismissed|released|sold|closed|shut|stopped|abolished|scrapped|replaced|renamed|swapped|changed|increased|raised|reduced|lowered|died|used to|former|joined|now (plays|at|with))\\b|انضم|السابق|الماضية|غادر|رحل|رحيل|أنهى|انهى|إنهاء|انتهى|انتهت|فسخ|انتقل|اعتزل|لم يعد|لم تعد|توقف|أغلق|إغلاق|استقال|أقيل|إقالة|ألغي|ألغت|إلغاء|توفي|وفاة|رفع|زيادة|خفض|تخفيض|تغير|تغيير"
