@@ -7,6 +7,13 @@ set -eu
 fail() { echo "$1" >&2; exit 1; }
 files="https://github.com/yzdvai/Sanad-App/releases/latest/download"
 
+# A new release gets its files some minutes after it is published. Until then, this installs 1.0.
+old() {
+    echo "The new version is not ready yet, so this installs Sanad 1.0. Paste the line again later to update."
+    curl -fsSL https://raw.githubusercontent.com/yzdvai/Sanad-App/v1.0/install.sh | sed "s#latest/download#download/v1.0#" | sh
+    exit
+}
+
 # All of it is inside a function, so a download that stops halfway runs nothing.
 main() {
     new="$(mktemp -d)"
@@ -23,8 +30,9 @@ mac() {
     [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || fail "Sanad needs a Mac with an Apple chip (M1 or newer)."
     echo "Installing Sanad."
     app="$HOME/Applications/Sanad.app"
-    curl -fL --progress-bar -o "$new/Sanad.zip" "$files/Sanad.zip"
+    curl -fL --progress-bar -o "$new/Sanad.zip" "$files/Sanad.zip" || old
     ditto -x -k "$new/Sanad.zip" "$new"
+    [ -x "$new/Sanad.app/Contents/MacOS/sanad-engine" ] || old
     pkill -f "$app/Contents/MacOS/Sanad" || true
     mkdir -p "$HOME/Applications" "$bin"
     rm -rf "$app"
@@ -47,7 +55,7 @@ linux() {
     echo "Installing Sanad."
     home="$HOME/.local/share/sanad"
     mkdir -p "$bin" "$home"
-    curl -fL --progress-bar -o "$new/sanad.tar.gz" "$files/sanad-linux.tar.gz"
+    curl -fL --progress-bar -o "$new/sanad.tar.gz" "$files/sanad-linux.tar.gz" || old
     tar -xzf "$new/sanad.tar.gz" -C "$new" sanad sanad-engine LICENSE-llama.cpp.txt
     mv "$new/sanad" "$new/sanad-engine" "$new/LICENSE-llama.cpp.txt" "$home/"
     rm -f "$bin/sanad"
