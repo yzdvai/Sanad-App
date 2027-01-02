@@ -113,7 +113,8 @@ extension Flow {
         // "Sunday" alone is no answer, but the page's own date says which one.
         if let day = Self.day(said, on: p.date, ahead: coming).flatMap(Web.days.date) { said = (arabic ? Self.arabicDay : Self.day).string(from: day) }
         if !said.isEmpty, !holds(said, p).isEmpty || Self.weekday(said) { said = "" }
-        if let fact = good.first, stand != .none, !full.isEmpty, case let second = try await twice(fact.text, full, meter), second != .none { stand = second }
+        // A yes must hold in both looks. "Ronaldo's next match is against Al Hilal" is no yes to "Ronaldo plays for Al Hilal".
+        if let fact = good.first, stand != .none, !full.isEmpty, case let second = try await twice(fact.text, full, meter), second != .none || stand == .yes { stand = second }
         // "The longest driverless metro" does not say that it is the longest metro.
         if stand == .yes, self.asks(Self.most), let fact = good.first, narrows(fact.text) { stand = .none }
         if let i = live.looks.firstIndex(where: { $0.id == p.n }) {

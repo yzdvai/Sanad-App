@@ -323,7 +323,11 @@ extension Flow {
         } else if why.hasPrefix("most sites"), let most {
             // The short answer itself, in the reader's language.
             let same = most.notes.filter { $0.answer.mostlyArabic == arabic || !$0.answer.contains(where: \.isLetter) }
-            if let one = same.max(by: { $0.answer.count < $1.answer.count }) { d.head = one.answer.prefix(1).uppercased() + one.answer.dropFirst() }
+            if let one = same.max(by: { $0.answer.count < $1.answer.count }) {
+                let said = one.answer.prefix(1).uppercased() + one.answer.dropFirst()
+                // "No" alone tells too little.
+                d.head = said.count > 4 || said.contains(where: \.isNumber) ? said : "\(said). \(Match.cut(one.text, 14))"
+            }
         } else if why.hasPrefix("no source says this about") {
             d.found = false
         } else if why.hasPrefix("no source names the day") {

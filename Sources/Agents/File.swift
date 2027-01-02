@@ -172,13 +172,15 @@ extension Flow {
         if yes.isEmpty, no.isEmpty { return .mixed }
         if no.isEmpty { return strong(yes) ? .yes : .mixed }
         if yes.isEmpty { return strong(no) ? .no : .mixed }
-        // A fact checker outweighs copies of the rumour.
-        if no.contains(where: Web.checks), !yes.contains(where: Web.official) { return .no }
+        // A fact checker outweighs copies of the rumour, but not two good news sites: it may have checked one photo only.
+        if no.contains(where: Web.checks), !yes.contains(where: Web.official), yes.filter({ Web.good($0) && !Web.checks($0) }).count < 2 { return .no }
         // Things change: when every page of one side is newer than all of the other side, the new ones know more.
         func days(_ stand: Stand) -> [String] { notes.filter { $0.stand == stand }.map { pages[$0.n - 1].date }.filter { !$0.isEmpty } }
         let pro = days(.yes), against = days(.no)
         if let first = against.min(), let last = pro.max(), first > last, no.count > 1 { return .no }
         if let first = pro.min(), let last = against.max(), first > last, yes.count > 1 { return .yes }
-        return yes.count >= no.count * 3 ? .yes : no.count >= yes.count * 3 ? .no : .mixed
+        // Three times as many sites are enough, and twice as many when the newest page is on their side too.
+        let new = (pro.max() ?? "") > (against.max() ?? ""), old = (pro.max() ?? "") < (against.max() ?? "")
+        return yes.count >= no.count * (new ? 2 : 3) ? .yes : no.count >= yes.count * (old ? 2 : 3) ? .no : .mixed
     }
 }

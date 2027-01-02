@@ -13,4 +13,4 @@ When did Saudi Arabia start giving tourist visas?	2019
 من هو وزير الخارجية السعودي؟	فيصل بن فرحان
 شرب الماء البارد بعد الأكل يسبب السرطان	^(غير صحيح|لا دليل)
 How many goals did Saudi Arabia score at the 2022 World Cup?	\b3\b|[Tt]hree
-When does the 2027 AFC Asian Cup start?	7 January|January 7
+When does the 2027 AFC Asian Cup start?	23 December|December 23

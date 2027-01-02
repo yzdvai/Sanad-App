@@ -79,9 +79,19 @@ extension Flow {
 /// What the words of a request say by themselves, whatever a small model thinks.
 struct Request {
     let text: String, first: String
+    /// Where the question itself starts: "can" in "Now that it is open, can I visit?", and "هل" in "صحيح تأجل؟".
+    let lead: String
     init(_ s: String) {
         text = " " + s.plain.replacingOccurrences(of: "[أإآ]", with: "ا", options: .regularExpression) + " "
         first = text.split(separator: " ").first.map(String.init) ?? ""
+        var start = first
+        if let end = s.trimmingCharacters(in: .whitespaces).last, "?؟".contains(end) {
+            if ["صحيح", "صدق"].contains(first) { start = "هل" }
+            if let part = s.components(separatedBy: CharacterSet(charactersIn: ",،")).dropFirst().last, part.split(separator: " ").count > 2,
+                part.range(of: "true|real|right|correct|fake|صحيح|صدق|حقيق", options: [.regularExpression, .caseInsensitive]) == nil
+            { start = part.plain.split(separator: " ").first.map(String.init) ?? first }
+        }
+        lead = Self.opens.contains(start) ? start : first
     }
     func has(_ some: [String]) -> Bool { some.contains { text.contains($0) } }
     /// "Is he staying or not? Yes or no?" asks it once.
@@ -155,10 +165,11 @@ struct Request {
         [
             "how", "when", "did", "is", "are", "was", "were", "will", "does", "do", "who", "where", "can", "has", "have", "which", "why",
             "what", "whats", "كم", "متي", "هل", "اين", "من", "ما", "ماهي", "ماهو", "ماذا", "لماذا", "ليش", "وش", "وين", "مين", "كيف"
-        ].contains(first)
+        ].contains(first) || yes
     }
+    private static let opens = ["did", "is", "are", "was", "were", "will", "does", "do", "can", "has", "have", "هل"]
     /// Yes or no answers it.
-    var yes: Bool { ["did", "is", "are", "was", "were", "will", "does", "do", "can", "has", "have", "هل"].contains(first) }
+    var yes: Bool { Self.opens.contains(lead) }
     /// About a place where Arabic pages know more.
     var local: Bool {
         has([
