@@ -62,7 +62,7 @@ struct Answer {
     var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", stated = "", claim = false, heard = false, yes = false, happened = false,
         lately = false, death = false, event = false, coming = false, limited = false, spent = false
     /// The pages that really disagree with the others.
-    var weighed: Set<Int> = []
+    var weighed: Set<[Int]> = []
     /// The searches so far, so none is done twice.
     var asked: [String] = []
 

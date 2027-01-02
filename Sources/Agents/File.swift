@@ -115,7 +115,7 @@ extension Flow {
         var points: [Point] = [], sources: [Source] = [], good = 0, bad = 0
         for (i, one) in all.enumerated() {
             if i > 0, live.enough { break }
-            question = one.text; pool = []
+            question = one.text; pool = []; weighed = []
             let way = look(into: one.text, one.en, one.ar), number = "\(i + 1)/\(all.count)"
             let use = try await turn("search", Two("Claim \(number): searching", "الادعاء \(number): يبحث")) { _ in
                 try await self.gather(self.jobs(way))

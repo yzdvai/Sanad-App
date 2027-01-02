@@ -2,16 +2,18 @@
 <h1 align="center">Sanad · سند</h1>
 <p align="center"><b>AI agents that answer with sources, on your own computer.</b><br>In Arabic and English. Free, and no account is needed.</p>
 
-![The Sanad app with an answer. Each line has a link to its source.](docs/answer.png)
+![The Sanad app after it checked a message: each claim is true, false or not confirmed, with a link to its source.](docs/answer.png)
 
 <p>
-<img src="docs/photo.png" width="49%" alt="A photo is added to the question">
+<img src="docs/reading.png" width="49%" alt="Sanad reads eight pages, one by one">
 <img src="docs/arabic.png" width="49%" alt="The app in Arabic, in the dark">
 </p>
 
 - **Ask** a question, or paste a claim. Sanad reads pages from the web one by one and compares them. If they don't agree, it searches again.
 - **Check the claims** in a message, a link, a PDF, a Word file or a photo. Each one gets its own verdict: true, false or not confirmed.
 - **Summarize** the same things, or ask about them.
+- **Today's news:** one button, and you get the main stories from Sabq and Ajel in their own words.
+- **Weather:** ask about any city. Plain code reads the forecast, so the numbers can't be made up.
 - **Report:** ask for a report, and three agents search and read while one writes.
 - **Ask more** under any answer, and Sanad knows what you mean.
 - **From any app:** select some words, right-click, then Services, then Ask Sanad.
@@ -68,7 +70,7 @@ flowchart LR
     K --> A[Answer with sources]
 ```
 
-Each box is one small job, so a small model can do it. Plain code, not AI, decides whether the sites agree. It knows that "24 June 2018", "٢٤ حزيران" and "10/10/1439" are one day. **Check** is plain code too. It looks for wrong numbers, names and dates, and sends the answer back once to be fixed.
+Each box is one small job, so a small model can do it. Plain code, not AI, decides whether the sites agree. It knows that "24 June 2018", "٢٤ حزيران" and "10/10/1439" are one day. When some sites say yes and others say no, they are put side by side to see if they really disagree, and the answer tells you how many do. **Check** is plain code too. It looks for wrong numbers, names and dates, and sends the answer back once to be fixed.
 
 The AI model is Gemma 4 E2B. [llama.cpp](https://github.com/ggml-org/llama.cpp) runs it, in a small process that ends when it isn't needed, so its memory goes back to your Mac. The agents are in [`Sources/Agents`](Sources/Agents), one file for each step. The Mac app is in [`Sources/App`](Sources/App).
 
@@ -84,10 +86,10 @@ The AI model is Gemma 4 E2B. [llama.cpp](https://github.com/ggml-org/llama.cpp) 
 
 ## بالعربية
 
-سند وكلاء ذكاء اصطناعي يعملون على جهازك، ويجيبون بالمصادر. اسأل سؤالًا، أو اطلب تقريرًا، أو أضف ملفًا أو صورة أو رابطًا، أو تحقق من كل ما في رسالة وصلتك. للتثبيت، الصق السطر أعلاه في Terminal. للعرض ننصح بنموذجنا [سند 8B](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft)، المدرَّب على تحقيقات سعودية، ويحتاج جهازًا بذاكرة 16 GB. قد يخطئ سند، فافتح المصادر قبل أن تنشر شيئًا.
+سند وكلاء ذكاء اصطناعي يعملون على جهازك، ويجيبون بالمصادر. اسأل سؤالًا، أو اطلب تقريرًا، أو أضف ملفًا أو صورة أو رابطًا، أو تحقق من كل ما في رسالة وصلتك، أو اقرأ أخبار اليوم بضغطة واحدة. للتثبيت، الصق السطر أعلاه في Terminal. للعرض ننصح بنموذجنا [سند 8B](https://huggingface.co/yahya-ai10/sanad-qwen3-8b-sft)، المدرَّب على تحقيقات سعودية، ويحتاج جهازًا بذاكرة 16 GB. قد يخطئ سند، فافتح المصادر قبل أن تنشر شيئًا.
 
 ## Made by
 
 [Yazeed](https://github.com/yzdvai), [Yahya](https://github.com/iYm10), [Abdulrahman](https://github.com/Abdulrahman1101) and [Salman](https://github.com/salshehri11).
 
-[MIT licence](LICENSE). Weather data: [MET Norway](https://www.met.no/en) and [Open-Meteo](https://open-meteo.com), CC BY 4.0. AI engine: [llama.cpp](https://github.com/ggml-org/llama.cpp), MIT. Letters: IBM Plex, [its own licence](Fonts/LICENSE.txt). The pictures show a sample answer.
+[MIT licence](LICENSE). Weather data: [MET Norway](https://www.met.no/en) and [Open-Meteo](https://open-meteo.com), CC BY 4.0. AI engine: [llama.cpp](https://github.com/ggml-org/llama.cpp), MIT. Letters: IBM Plex, [its own licence](Fonts/LICENSE.txt). The pictures show sample answers.

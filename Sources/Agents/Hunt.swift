@@ -150,11 +150,15 @@ extension Flow {
 
     // MARK: Comparing
 
-    /// Some say yes and some say no. Each page on the smaller side is put beside the best line of the larger side: when both can be true, they don't disagree, and its vote is taken back.
+    /// Some say yes and some say no. Each page on the smaller side is put beside the best line of the larger side: when both can be true, they don't disagree, and its vote is taken back. A newer page that tells of a change keeps its vote: "Riyadh won the games" and "the games moved to Almaty" are both true, and only the newer one counts.
     func weigh(_ notes: [Note]) async throws -> [Note] {
-        let yes = sites(notes, .yes), no = sites(notes, .no), most: Stand = yes.count >= no.count ? .yes : .no
-        let few = notes.indices.filter { notes[$0].stand != .none && notes[$0].stand != most && !weighed.contains(notes[$0].n) }
-        guard sided, !live.enough, !yes.isEmpty, !no.isEmpty, !few.isEmpty, let best = choose(notes.filter { $0.stand == most }, 1).first else { return notes }
+        let yes = sites(notes, .yes), no = sites(notes, .no), most: Stand = yes.count > no.count ? .yes : .no
+        let newest = notes.filter { $0.stand == most }.map { pages[$0.n - 1].date }.max() ?? ""
+        let few = notes.indices.filter {
+            let one = notes[$0]
+            return one.stand != .none && one.stand != most && !weighed.contains([one.n, one.part]) && !(pages[one.n - 1].date > newest && one.text.range(of: Self.change, options: [.regularExpression, .caseInsensitive]) != nil)
+        }
+        guard sided, !live.enough, yes.count != no.count, !yes.isEmpty, !no.isEmpty, !few.isEmpty, let best = choose(notes.filter { $0.stand == most }, 1).first else { return notes }
         return try await turn("compare", Two("Comparing the sources", "يقارن المصادر")) { meter in
             var out = notes
             try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
@@ -169,12 +173,14 @@ extension Flow {
                         return (i, a["they"] as? String == "agree")
                     }
                 }
-                for try await (i, same) in group { if same { out[i].stand = .none } else { self.weighed.insert(notes[i].n) } }
+                for try await (i, same) in group { if same { out[i].stand = .none } else { self.weighed.insert([notes[i].n, notes[i].part]) } }
             }
             let left = few.filter { out[$0].stand != .none }.count
-            return (out, left == 0 ? Two("No real disagreement", "لا خلاف حقيقي") : Two("\(left) disagree", "\(left) تخالف البقية"))
+            return (out, left == 0 ? Two("No real disagreement", "لا خلاف حقيقي") : Two("\(left) disagree\(left == 1 ? "s" : "")", "\(left) تخالف البقية"))
         }
     }
+    private static let change =
+        "replac|instead|cancel|postpon|no longer|with(drew|drawn|draw)|moved|scrap|abandon|revok|resign|stepp?(ed)? down|بدل|(ت|ي|ل)حل محل|[أإا]لغ|ت[أا]جيل|[أا]ُ?جّ?ل(ت)? |نقل|سحب|استقال|[أإا]عف|لم (ي|ت)عد"
     struct Camp { var answer: String, notes: [Note], sites: Set<String>, newest: String }
     /// The notes of one part, in groups that say the same. The group with the most sites comes first, then the one with the newest page.
     func camps(_ notes: [Note]) -> [Camp] {
