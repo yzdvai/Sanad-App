@@ -29,8 +29,8 @@ struct Source: Codable, Hashable {
     var title: Two, place: Two, date: String, url: String?
     var link: URL? { url.flatMap(URL.init).flatMap { ["http", "https", "file"].contains($0.scheme) ? $0 : nil } }
 }
-/// One line of an answer. `quote` is the exact line in its source, and `part` its heading in a report.
-struct Point: Codable, Hashable { var text: Two, from: Int, quote: Two?, part: String? }
+/// One line of an answer. `quote` is the exact line in its source, `part` its heading, and `tone` the verdict on that heading when it is a claim. A line without a source has 0.
+struct Point: Codable, Hashable { var text: Two, from: Int, quote: Two?, part: String?, tone: Tone? }
 struct Step: Codable, Hashable {
     var role: String, start: Double, end: Double, tokens: Int, model: String
     var says: Two?, rating: Rating?, name: String?
@@ -44,12 +44,20 @@ struct Report: Codable, Identifiable, Hashable {
     var id: String, ask: Ask, at: Double, flow: String, steps: [Step]
     var verdict: Two, tone: Tone, grade: Int, summary: Two, points: [Point], sources: [Source], topic: String
     var sample: Bool?, lang: String?, limited: Bool?, file: String?
+    /// How many pages were read, and how many sites agree on the answer, and how many say the opposite.
+    var read: Int?, agree: Int?, against: Int?
+    /// The answer that this one goes on from.
+    var parent: String?
     var kind: String?, workflow: String?, rating: Rating?, note: String?, tags: [String]?
     var way: Way { Way(rawValue: flow) ?? (kind == "news" ? .report : .fact) }
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
     /// Green and red are only for yes and no, true and false. Any other answer keeps the app's own colour.
     var judged: Bool { tone != .yes || ["Yes", "True", "نعم", "صحيح"].contains(where: verdict.en.hasPrefix) }
     /// The language it was written in.
+    /// "1 says the opposite": a reader should see that not every site agrees.
+    static func opposite(_ n: Int) -> Two {
+        n < 1 ? Two("", "") : Two(n == 1 ? " 1 says the opposite." : " \(n) say the opposite.", n == 1 ? " وموقع واحد يقول العكس." : n == 2 ? " وموقعان يقولان العكس." : " و\(n) مواقع تقول العكس.")
+    }
     func shown(_ app: Lang) -> Lang { lang.flatMap(Lang.init) ?? app }
 }
 struct Database: Codable { var version = 2; var reports: [Report]; var trust: [String: String] }

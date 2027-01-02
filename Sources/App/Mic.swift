@@ -39,10 +39,8 @@ import SwiftUI
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Ear.Bad.closed }
         guard AVCaptureDevice.default(for: .audio) != nil else { throw Ear.Bad.missing }
         try Task.checkCancellation()
-        guard await Brain.wake() != nil else { throw Ear.Bad.server }
-        try Task.checkCancellation()
         // The model loads while the person speaks.
-        Task.detached(priority: .utility) { try? await Ear.load() }
+        Task.detached(priority: .utility) { _ = try? await Ear.load() }
         // The voice is in a file only until it is written down.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("sanad-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: file); level = 0 }

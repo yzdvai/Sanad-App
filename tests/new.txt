@@ -1,0 +1,16 @@
+What is the tallest building in the world?	Burj Khalifa
+كم عدد المناطق الإدارية في السعودية؟	13|١٣|ثلاث عشرة
+Saudi Arabia is a member of the G20	^True
+Mecca is the capital of Saudi Arabia	^False
+متى توحدت المملكة العربية السعودية؟	1932|1351
+Did Saudi Arabia win the AFC Asian Cup in 2019?	^No
+What is the currency of Saudi Arabia?	[Rr]iyal
+كريستيانو رونالدو يلعب في نادي الهلال	^غير صحيح
+How high does the water of King Fahd's Fountain in Jeddah go?	260|312|853|1,02
+متى تأسس نادي الهلال السعودي؟	1957|1377
+Vaccines cause autism	^False
+When did Saudi Arabia start giving tourist visas?	2019
+من هو وزير الخارجية السعودي؟	فيصل بن فرحان
+شرب الماء البارد بعد الأكل يسبب السرطان	^(غير صحيح|لا دليل)
+How many goals did Saudi Arabia score at the 2022 World Cup?	\b3\b|[Tt]hree
+When does the 2027 AFC Asian Cup start?	23 December|December 23

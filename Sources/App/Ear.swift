@@ -1,69 +1,61 @@
-// Turns speech into text with Cohere Transcribe 2 Nano, through Ollama. The voice never leaves this Mac.
+// Turns speech into text with Cohere Transcribe 2 Nano, in the same engine as the other model. The voice never leaves this Mac.
 import Foundation
 
 enum Ear {
-    static let name = "Cohere Transcribe 2 Nano", size = "470 MB"
-    private static let tag = "sanad-ear", get = "hf.co/ggml-org/cohere-transcribe-2.0-nano-GGUF:Q8_0"
-    static func here(_ installed: [String: Int64]) -> Bool { installed[tag + ":latest"] != nil }
-    /// It can't answer questions, so it is never in the list of models.
-    static func owns(_ name: String) -> Bool { name.hasPrefix(tag) || name.contains("cohere-transcribe") }
+    static let name = "Cohere Transcribe 2 Nano"
+    /// Two files: one writes, and one hears.
+    static let shelf = Shelf(files: [
+        .init(
+            name: "cohere-transcribe-2.0-nano-Q8_0.gguf", from: "ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/main", bytes: 89_564_544,
+            sum: "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"),
+        .init(
+            name: "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf", from: "ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/main",
+            bytes: 383_457_888, sum: "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c")
+    ])
+    static let size = "470 MB"
+    static var here: Bool { shelf.paths != nil }
 
-    enum Bad: Error { case closed, missing, quiet, server, old, download, broken }
+    enum Bad: Error { case closed, missing, quiet, download, full, broken }
 
-    /// Ollama can run it since version 0.40.23. This is asked before the download, not after.
-    static func old() async -> Bool {
-        guard let all = try? await ask("/api/version"), let version = all["version"] as? String else { return false }
-        return early(version)
-    }
-    static func early(_ version: String) -> Bool {
-        let now = version.prefix { $0.isNumber || $0 == "." }.split(separator: ".").compactMap { Int($0) }
-        return now.count == 3 && now.lexicographicallyPrecedes([0, 40, 23])
-    }
-    /// Downloads it once. Ollama guesses its prompt wrong, so it is added again with the right one.
-    static func prepare(_ step: @escaping @MainActor (Double) -> Void) async throws {
-        if await old() { throw Bad.old }
-        do { try await Brain.pull(get, step) } catch Trouble.broken(let why) { throw reason(why) == .old ? Bad.old : .download } catch let
-            why as URLError
-        { throw why.code == .cannotConnectToHost ? Bad.server : .download }
-        _ = try await ask(
-            "/api/create",
-            "{\"model\":\"\(tag)\",\"from\":\"\(get)\",\"template\":\(Brain.q("{{ .Prompt }}<|startofcontext|><|startoftranscript|><|pnc|>{{ .System }}")),\"parameters\":{\"temperature\":0,\"num_ctx\":2048,\"num_predict\":500,\"stop\":[\"<|endoftext|>\"]},\"stream\":false}"
-        )
-        try await load()
-    }
     /// It loads while a person speaks, so the words come right after.
-    static func load() async throws { _ = try await ask("/api/generate", "{\"model\":\"\(tag)\",\"stream\":false,\"keep_alive\":\"90s\"}") }
+    @discardableResult static func load() async throws -> Engine.Line {
+        guard let files = shelf.paths else { throw Bad.download }
+        do { return try await Engine.ear.open(["-m", files[0], "--mmproj", files[1], "-np", "1", "-c", "2048"]) } catch {
+            throw error is CancellationError ? error : Bad.broken
+        }
+    }
     /// The words that were said, in the language they were said in.
     static func write(_ voice: [Int16]) async throws -> String {
+        let line = try await load()
+        await Engine.ear.begin()
         var said: [String] = []
-        let parts = pieces(voice)
-        for (i, part) in parts.enumerated() {
-            // On a small Mac its memory goes straight back, for the model that answers.
-            let all = try await ask(
-                "/api/chat",
-                "{\"model\":\"\(tag)\",\"stream\":false,\"keep_alive\":\"\(Brain.small && i == parts.count - 1 ? 0 : 300)s\",\"messages\":[{\"role\":\"system\",\"content\":\"<|clean|><|unklang|>\"},{\"role\":\"user\",\"content\":\"\",\"images\":[\"\(wav(part).base64EncodedString())\"]}]}"
-            )
-            said.append(((all["message"] as? [String: Any])?["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-        }
+        do { for part in pieces(voice) { said.append(try await ask(line, part)) } } catch { await done(); throw error }
+        await done()
         var text = said.filter { !$0.isEmpty }.joined(separator: " ")
         // As if it was typed: a question keeps its mark, a last full stop goes.
         while text.hasSuffix(".") { text.removeLast() }
         guard text.contains(where: \.isLetter) else { throw Bad.quiet }
         return text
     }
-    private static func ask(_ path: String, _ body: String? = nil) async throws -> [String: Any] {
-        do {
-            let (data, _) = try await URLSession.shared.data(for: Brain.request(path, body, wait: 120))
-            let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            if let why = all["error"] as? String { throw reason(why) }
-            return all
-        } catch let why as URLError {
-            if why.code == .cancelled { throw CancellationError() }; throw why.code == .cannotConnectToHost ? Bad.server : Bad.broken
+    /// On a small Mac its memory goes straight back, for the model that answers.
+    private static func done() async { await Engine.ear.end(); if Brain.small { await Engine.ear.stop() } }
+    private static func ask(_ line: Engine.Line, _ sound: [Int16]) async throws -> String {
+        var r = Engine.request(line, "/v1/audio/transcriptions", nil, wait: 120); let mark = "sanad-\(UUID().uuidString)"
+        r.httpMethod = "POST"; r.setValue("multipart/form-data; boundary=\(mark)", forHTTPHeaderField: "Content-Type")
+        var body = Data()
+        for (name, value) in [("temperature", "0"), ("max_tokens", "500")] {
+            body.append(Data("--\(mark)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
         }
-    }
-
-    private static func reason(_ why: String) -> Bad {
-        ["architecture", "newer version", "load model", "unsupported"].contains(where: why.lowercased().contains) ? .old : .broken
+        body.append(
+            Data("--\(mark)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
+        body.append(wav(sound)); body.append(Data("\r\n--\(mark)--\r\n".utf8)); r.httpBody = body
+        do {
+            let (data, answer) = try await URLSession.shared.data(for: r)
+            guard (answer as? HTTPURLResponse)?.statusCode == 200,
+                let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let text = all["text"] as? String
+            else { throw Bad.broken }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch let why as URLError { throw why.code == .cancelled ? CancellationError() : Bad.broken }
     }
 
     // MARK: Sound: 16,000 numbers a second

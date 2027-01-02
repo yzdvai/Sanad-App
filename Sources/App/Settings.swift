@@ -6,24 +6,21 @@ struct SettingsView: View {
     @Environment(Store.self) private var store
     @Kept private var left: Int?
     @Kept private var saved = Keys.saved
+    /// The model that a person is about to delete.
+    @Kept private var leaving: String?
     var body: some View {
         Page(width: 720) {
             VStack(spacing: 0) {
                 row(Two("Language", "اللغة")) { LanguageSwitch() }
                 title(Two("AI model", "نموذج الذكاء"), Two("Runs on this Mac", "يعمل على هذا الجهاز"))
-                if !store.ready4 {
-                    HStack {
-                        ModelButton(); Spacer()
-                    }.padding(.vertical, 10); Rule()
-                }
-                ForEach(names, id: \.self, content: model)
+                ForEach(Brain.list, id: \.name, content: model)
                 mic
                 title(
                     Two("Web search", "البحث في الويب"),
-                    left.map {
+                    !saved ? Two("Free: Parallel, Sabq, Ajel and Wikipedia", "مجاني: Parallel وسبق وعاجل وويكيبيديا") : left.map {
                         let n = Say.number($0); return Two("\(n.en) searches left this month", "بقي \(n.ar) عملية بحث هذا الشهر")
                     })
-                row(Two("Tavily key", "مفتاح Tavily")) { KeyBox(saved: $saved) }
+                row(Two("Add Tavily, for more sources", "أضف Tavily لمصادر أكثر")) { KeyBox(saved: $saved) }
                 Words(
                     Two(
                         "Sanad \(Self.version). Made by Yazeed, Yahya, Abdulrahman and Salman.",
@@ -31,16 +28,26 @@ struct SettingsView: View {
                 ).foregroundStyle(Color.soft).padding(.top, 34)
             }.padding(.vertical, 26)
         }
-        .task { while !Task.isCancelled { await store.look(); try? await Task.sleep(for: .seconds(5)) } }
+        .onAppear { store.look() }
+        .alert(
+            Two("Delete \(leaving ?? "")? You can download it again.", "حذف \(leaving ?? "")؟ يمكنك تنزيله مرة أخرى.")[store.lang],
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })
+        ) {
+            Button(Two("Delete", "حذف")[store.lang], role: .destructive) { if let leaving { store.remove(leaving) } }
+            Button(Two("Cancel", "إلغاء")[store.lang], role: .cancel) {}
+        }
         .task(id: saved) {
             left = nil; if saved, let key = Keys.read() { left = await Web.left(key) }
         }
     }
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    private func row<Middle: View>(_ t: Two, @ViewBuilder _ middle: () -> Middle) -> some View {
+    private func row<Middle: View>(_ t: Two, _ note: Two? = nil, @ViewBuilder _ middle: () -> Middle) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                Words(t); Spacer(minLength: 0); middle()
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Words(t); if let note { Words(note, size: 13).foregroundStyle(Color.soft) }
+                }
+                Spacer(minLength: 0); middle()
             }.frame(minHeight: 56); Rule()
         }
     }
@@ -57,7 +64,7 @@ struct SettingsView: View {
             } else if store.hears {
                 used(Two("Ready", "جاهز"))
             } else {
-                Act("arrow.down", Two("Download, \(Ear.size)", "تنزيل، \(Ear.size)")) { store.getMic() }.disabled(!store.ollama)
+                Act("arrow.down", Two("Download, \(Ear.size)", "تنزيل، \(Ear.size)")) { store.getMic() }
             }
         }
         if let why = store.mic.bad { MicTrouble(why: why).padding(.vertical, 16) }
@@ -67,22 +74,23 @@ struct SettingsView: View {
             Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)); Words(t, size: 14, weight: .medium)
         }.foregroundStyle(Color(0x1c6e4a, 0x6fd0a3))
     }
-    /// Models that are here, then the ones that can be downloaded.
-    private var names: [String] { let here = store.models; return here + Brain.offers.filter { !here.contains($0) } }
-    @ViewBuilder private func model(_ name: String) -> some View {
-        let here = Brain.tag(name, in: store.installed), one = Brain.list.first { $0.name == name },
-            fits = Brain.fits(here.flatMap { store.installed[$0] } ?? 0)
-        row(Two(name)) {
-            if here == nil {
-                if store.loading == nil, let one {
-                    Act("arrow.down", Two("Download, \(one.size)", "تنزيل، \(one.size)")) { store.download(name) }.disabled(!store.ollama)
+    /// Each model: use it, get it, or take it off this Mac.
+    private func model(_ one: Mind) -> some View {
+        row(Two(one.name), one.note) {
+            if let now = store.loading, now.name == one.name {
+                HStack(spacing: 10) {
+                    Words(Say.percent(now.part), size: 14, weight: .medium).monospacedDigit()
+                    Act("pause.fill", help: Two("Pause", "إيقاف مؤقت")) { store.pause() }
                 }
-            } else if !fits {
-                Words(Two("Too large for this Mac", "أكبر من ذاكرة هذا الجهاز"), size: 14).foregroundStyle(Color.soft)
-            } else if store.model == name {
-                used(Two("In use", "مستخدم"))
+            } else if !one.fits {
+                Words(Two("Needs \(one.needs) GB of memory", "يحتاج ذاكرة \(one.needs) GB"), size: 14).foregroundStyle(Color.soft)
+            } else if !store.here.contains(one.name) {
+                Act("arrow.down", Two("Download, \(one.size)", "تنزيل، \(one.size)")) { store.download(one.name) }.disabled(store.loading != nil)
             } else {
-                Act("", Two("Use", "استخدم")) { store.model = name }
+                HStack(spacing: 10) {
+                    if store.model == one.name { used(Two("In use", "مستخدم")) } else { Act("", Two("Use", "استخدم")) { store.model = one.name } }
+                    Act("trash", help: Two("Take it off this Mac", "احذفه من هذا الجهاز")) { leaving = one.name }.disabled(store.running)
+                }
             }
         }
     }

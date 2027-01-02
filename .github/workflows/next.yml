@@ -1,0 +1,55 @@
+# Builds and tries the next version on every push to its branch. It publishes nothing.
+name: Next version
+on:
+  push:
+    branches: [v1.1]
+permissions:
+  contents: read
+concurrency:
+  group: next
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            engine/sanad-engine
+            engine/LICENSE-llama.cpp.txt
+          key: engine-mac-${{ hashFiles('engine/CMakeLists.txt', 'engine/main.cpp', 'engine/build.sh') }}
+      - run: bash build.sh zip && ls -l Sanad.zip engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sanad
+          path: Sanad.zip
+      - name: A picture of every screen
+        run: bash tests/pictures.sh "$PWD/pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
+  # As a person uses it: the app's own command downloads the model and answers.
+  ask:
+    needs: app
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sanad
+      - run: |
+          sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; sw_vers
+          ditto -x -k Sanad.zip . && codesign --verify --deep --strict Sanad.app && ls -lR Sanad.app/Contents | head -40
+          time Sanad.app/Contents/MacOS/Sanad terminal "What is 15% of 240?" | tee answer.txt
+          grep -q 36 answer.txt
+          # How much memory the engine and the app take while they work.
+          (while sleep 4; do ps -axo rss,comm | grep -i "[S]anad.app/Contents/MacOS" | awk '{printf "%d MB %s   ", $1/1024, $2} END {print ""}' | sed 's#[^ ]*/##g'; done > memory.txt) &
+          time Sanad.app/Contents/MacOS/Sanad terminal "When did the Riyadh Metro open to the public?" | tee answer.txt
+          cat memory.txt
+          grep -q 2024 answer.txt

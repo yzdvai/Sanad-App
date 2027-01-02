@@ -148,13 +148,24 @@ enum Say {
     static func day(_ text: String) -> Two { short.date(from: text).map(day) ?? Two(text) }
     static func time(_ date: Date) -> Two { Two(clock.0.string(from: date), clock.1.string(from: date)) }
     static func sources(_ n: Int) -> Two {
-        Two("\(n) source\(n == 1 ? "" : "s")", n == 1 ? "مصدر واحد" : n == 2 ? "مصدران" : "\(number(n).ar) مصادر")
+        Two("\(n) source\(n == 1 ? "" : "s")", n == 1 ? "مصدر واحد" : n == 2 ? "مصدران" : "\(number(n).ar) \((3...10).contains(n % 100) ? "مصادر" : "مصدرًا")")
     }
     static func pages(_ n: Int) -> Two {
-        Two("\(n) page\(n == 1 ? "" : "s")", n == 1 ? "صفحة واحدة" : n == 2 ? "صفحتان" : "\(number(n).ar) صفحات")
+        Two("\(n) page\(n == 1 ? "" : "s")", n == 1 ? "صفحة واحدة" : n == 2 ? "صفحتان" : "\(number(n).ar) \((3...10).contains(n % 100) ? "صفحات" : "صفحة")")
     }
     static func parts(_ n: Int) -> Two {
         Two("\(n) part\(n == 1 ? "" : "s")", n == 1 ? "جزء واحد" : n == 2 ? "جزآن" : "\(number(n).ar) أجزاء")
+    }
+    static func sites(_ n: Int) -> Two { Two("\(n) site\(n == 1 ? "" : "s")", n == 1 ? "موقع واحد" : n == 2 ? "موقعان" : "\(number(n).ar) مواقع") }
+    static func claims(_ n: Int) -> Two {
+        Two("\(n) claim\(n == 1 ? "" : "s")", n == 1 ? "ادعاء واحد" : n == 2 ? "ادعاءان" : "\(number(n).ar) ادعاءات")
+    }
+    static func verdict(_ tone: Tone) -> Two {
+        switch tone {
+        case .yes: Two("True", "صحيح")
+        case .no: Two("False", "غير صحيح")
+        default: Two("Not confirmed", "غير مؤكد")
+        }
     }
     static func facts(_ n: Int) -> Two {
         Two("\(n) fact\(n == 1 ? "" : "s")", n == 1 ? "حقيقة واحدة" : n == 2 ? "حقيقتان" : "\(number(n).ar) حقائق")

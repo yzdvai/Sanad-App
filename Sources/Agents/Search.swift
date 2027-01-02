@@ -2,76 +2,130 @@
 import Foundation
 
 extension Flow {
-    /// Several searches at once. The best pages come first, two from one site at most, and from each page only the parts about the question.
-    func look(
-        _ jobs: [(query: String, recent: Int?)], most: Int, words: Int, about: Set<String>? = nil, fresh: Bool = true, apart: Bool = false
-    ) async throws -> [Page] {
-        let key = key, about = about ?? wanted
-        var all: [Page] = [], why: Error?, paid = false
-        if let key, !limited {
-            await withTaskGroup(of: (Bool, Result<[Page], Error>).self) { group in
-                for job in jobs {
+    /// One search: what it is for, and a few short ways to type it. `part` is the question or the heading that it belongs to.
+    struct Job { var aim: String, phrases: [String], part = 0 }
+
+    /// The first searches for a request.
+    func jobs(_ way: Route) -> [Job] {
+        let parts = way.parts.isEmpty ? [question] : way.parts
+        var all = parts.enumerated().map { i, one in
+            Job(aim: one + when, phrases: (parts.count > 1 ? [Match.cut(one, 8)] : []) + way.searches, part: i)
+        }
+        guard claim else { return all }
+        // A denial, or a fact check, is often on another page than the claim.
+        let en = way.searches.first { !$0.isArabic }, ar = way.searches.first(where: \.isArabic)
+        all.append(
+            Job(
+                aim: "Was this denied, corrected or fact-checked? \(question)",
+                phrases: [en.map { "\(Match.cut($0, 6)) fact check false" }, ar.map { "\(Match.cut($0, 6)) حقيقة نفي" }].compactMap { $0 }))
+        // "Is she dead?" What she did this week tells more than any page about her death.
+        let mine = way.searches.first ?? question,
+            name = mine.replacingOccurrences(
+                of: Self.dead + "|\\b(news|hoax|rumou?rs?|false|confirmed|اخبار|أخبار|خبر|شائعة|اشاعة|حقيقة)\\b", with: " ",
+                options: [.regularExpression, .caseInsensitive]
+            ).split(separator: " ").joined(separator: " ")
+        if name != mine, name.count > 2, Self.dies(mine), Self.dies(question) {
+            death = true; who = Match.words(name).filter { Int($0) == nil }
+            all.append(Job(aim: "The newest news about \(name), from the last days", phrases: [name, "\(name) today"]))
+        }
+        return all
+    }
+    /// What the search should know about the time.
+    var when: String {
+        let now = Self.day.string(from: Date())
+        if recent == 3 { return " (today is \(now): news from today and the last days)" }
+        if recent != nil { return " (today is \(now): news from the last \(recent == 7 ? "week" : "month"))" }
+        if coming { return " (today is \(now): the next date, still to come)" }
+        return lately || asksWho || asksStill ? " (today is \(now): the newest information)" : ""
+    }
+
+    /// Several searches at once. What they find goes into the pool.
+    func gather(_ jobs: [Job]) async throws {
+        let key = spent ? nil : key, recent = recent
+        struct Found: Sendable { let part: Int, main: Bool, pages: [Page], why: Error? }
+        var found: [Page] = [], failed = 0, why: Error?
+        await withTaskGroup(of: Found.self) { group in
+            for job in jobs {
+                let part = job.part, aim = job.aim, phrases = job.phrases
+                group.addTask {
+                    do { let some = try await Web.open(aim, phrases); return Found(part: part, main: true, pages: some, why: nil) } catch {
+                        return Found(part: part, main: true, pages: [], why: error)
+                    }
+                }
+                // With a key of your own, Tavily looks too.
+                if let key {
                     group.addTask {
-                        do { return (true, .success(try await Web.search(job.query, key: key, recent: job.recent))) } catch {
-                            return (true, .failure(error))
-                        }
+                        do {
+                            let some = try await Web.search(phrases.first ?? aim, key: key, recent: recent)
+                            return Found(part: part, main: false, pages: some, why: nil)
+                        } catch { return Found(part: part, main: false, pages: [], why: error) }
                     }
                 }
-                // For today, the free sources look too: they cost nothing, and often have today's stories.
-                if fresh, recent == 3 {
-                    let recent = recent
-                    group.addTask { (false, .success((try? await Web.free(jobs.map(\.query), recent: recent, within: 4)) ?? [])) }
-                }
-                for await (tavily, one) in group {
-                    switch one {
-                    case .success(let p): all += p; if tavily { paid = true }
-                    case .failure(let e): why = e
-                    }
-                }
+                group.addTask { let some = await Web.papers(phrases); return Found(part: part, main: false, pages: some, why: nil) }
             }
-            try Task.checkCancellation()
+            for await one in group {
+                found += one.pages.map { var p = $0; p.part = one.part; return p }
+                guard let e = one.why else { continue }
+                why = e; if one.main { failed += 1 } else if [.spent, .key].contains(e as? Trouble) { spent = true }
+            }
         }
-        // No key, or no credits left: the free sources take over, and the answer says so.
-        if !paid {
+        try Task.checkCancellation()
+        if failed == jobs.count {
             if (why as? URLError)?.code == .notConnectedToInternet { throw Trouble.offline }
-            limited = true
-            if all.isEmpty { all = try await Web.free(jobs.map(\.query), recent: jobs.first?.recent) }
-            try Task.checkCancellation()
+            // The free search did not answer: Wikipedia and the newspapers take over, and the answer says so.
+            if key == nil || found.isEmpty {
+                limited = true
+                for job in jobs { found += try await Web.spare(job.phrases).map { var p = $0; p.part = job.part; return p } }
+            }
         }
-        if all.isEmpty { return [] }
-        // A number at a cut ("5.8 ...") has lost its unit, and the model would invent one.
-        for i in all.indices {
-            all[i].text = all[i].text.replacingOccurrences(
+        let today = Web.days.string(from: Date())
+        for i in found.indices {
+            // A page from 2009 can't tell what happened in 2024: then its date is wrong.
+            if let day = Web.days.date(from: found[i].date), let last = Self.dates(found[i].text).filter({ $0 <= today }).max(),
+                last > Web.days.string(from: day.addingTimeInterval(400 * 86400))
+            {
+                found[i].date = ""
+            }
+            // A number at a cut ("5.8 ...") has lost its unit, and the model would invent one.
+            found[i].text = found[i].text.replacingOccurrences(
                 of: "\\S{0,20}[0-9٠-٩][0-9٠-٩.,٫٬]*%? ?(\\.{3,}|…)", with: "…", options: .regularExpression)
         }
+        let had = Set(pool.map(\.url)); pool += found.filter { !had.contains($0.url) }
+        asked += jobs.flatMap(\.phrases)
+    }
+
+    private func rank(_ p: Page) -> Double {
         let now = Date()
-        func rank(_ p: Page) -> Double {
-            var s = p.score + (Web.good(p.site) ? recent != nil && fresh ? 0.2 : 0.1 : 0)
-            if p.text.prefix(600).description.mostlyArabic == arabic { s += 0.1 }  // a source the reader can read
-            if coming, let next = Self.dates(p.title + " " + p.text).max(), next >= Web.days.string(from: now) {
-                s += p.date.isEmpty ? 0.2 : 0.4
-            }  // it knows a date that is still coming
-            if recent == nil, asksWho, !p.date.isEmpty, p.date >= Web.days.string(from: now.addingTimeInterval(-90 * 86400)) { s += 0.25 }
-            if recent != nil && fresh {
-                if let d = Web.days.date(from: p.date) {
-                    let age = now.timeIntervalSince(d) / 86400
-                    s += recent == 3 ? 0.25 - 0.12 * age : age < 1.5 ? 0.15 : age < 8 ? 0.05 : -0.4
-                } else {
-                    s -= 0.25
-                }
-            }
-            return s
+        var s = p.score + (Web.good(p.site) ? 0.15 : 0) + (claim && Web.checks(p.site) ? 0.25 : 0)
+        if p.text.prefix(600).description.mostlyArabic == arabic { s += 0.05 }  // a source the reader can read
+        // It knows a date that is still coming.
+        if coming, let next = Self.dates(p.title + " " + p.text).max(), next >= Web.days.string(from: now) { s += p.date.isEmpty ? 0.1 : 0.25 }
+        guard let d = Web.days.date(from: p.date) else { return recent != nil ? s - 0.25 : s }
+        let age = now.timeIntervalSince(d) / 86400
+        if recent != nil {
+            s += recent == 3 ? max(-0.5, 0.25 - 0.1 * age) : age < 1.5 ? 0.15 : age < 8 ? 0.05 : recent == 30 && age < 32 ? 0 : -0.4
+        } else if asksWho || asksStill || lately || asksNumber {
+            s += age < 90 ? 0.2 : age < 400 ? 0.1 : 0
         }
+        return s
+    }
+    /// The best pages that were not read yet: one from each site first, and from each page only the parts about the question.
+    func sift(_ part: Int, most: Int, words: Int, about: Set<String>? = nil, apart: Bool = false) -> [Page] {
+        let read = Set(pages.map(\.url))
+        var all = pool.filter { $0.part == part && !read.contains($0.url) }
+        guard !all.isEmpty else { return [] }
         // For news, a page without a date is left out: "Monday" means nothing there. So is a topic page: its date is always new, and its stories are not.
-        if let recent, recent != Web.year {
-            all = all.filter {
+        if let recent {
+            let dated = all.filter {
                 !$0.date.isEmpty
                     && $0.url.range(
                         of: "/(tags?|topics?|category|hub|authors?)/[^/]+/?$|/(overview|latest)/?$",
                         options: [.regularExpression, .caseInsensitive]) == nil
             }
-            let from = Web.days.string(from: now.addingTimeInterval(Double(-recent - 3) * 86400)), new = all.filter { $0.date >= from }
-            if fresh, !new.isEmpty { all = new }
+            if !dated.isEmpty { all = dated }
+            let from = Web.days.string(from: Date().addingTimeInterval(Double(-recent - 3) * 86400)), new = all.filter { $0.date >= from }
+            // "Did it happen today?" also needs the last time it happened.
+            if new.count >= 2, recent != 3 { all = new }
         }
         if recent == 7 {  // a look back at the whole year is not this week's news
             let new = all.filter {
@@ -83,16 +137,16 @@ extension Flow {
         }
         // Only the parts of each page that are about the question. A page with none of its words is dropped.
         let cut = all.map { Match.pieces($0.text) }, bags = cut.map { $0.map(Match.words) },
-            weights = Match.weights(about, in: bags.flatMap { $0 }), full = weights.values.reduce(0, +)
+            weights = Match.weights(about ?? wanted, in: bags.flatMap { $0 }), full = weights.values.reduce(0, +)
         var some: [Page] = []
         for (i, p) in all.enumerated() {
             var one = p
             let scores = bags[i].enumerated().map { n, bag in Match.score(bag, weights) * (n < 4 ? 1.25 : 1) }  // the first pieces are the ones the search picked
             // The first piece is always read: a page says there what it is about, and the search picked it. Of Wikipedia, all the opening lines.
             let lead =
-                p.site == "wikipedia.org"
-                ? max(1, cut[i].firstIndex { $0.contains("==") }.map { cut[i][$0].hasPrefix("==") ? $0 : $0 + 1 } ?? cut[i].count) : 1
-            var left = words + (lead > 1 ? 120 : 0), take: [Int] = []
+                p.site.hasSuffix("wikipedia.org")
+                ? max(1, cut[i].firstIndex { $0.contains("==") }.map { cut[i][$0].hasPrefix("==") ? $0 : $0 + 1 } ?? 1) : 1
+            var left = words, take: [Int] = []
             func before(_ a: Int, _ b: Int) -> Bool {
                 a != b && (a == 0 || b != 0 && ((a < lead) != (b < lead) ? a < lead : scores[a] > scores[b]))
             }
@@ -105,25 +159,27 @@ extension Flow {
             if full > 0 { one.score += 0.35 * min(1, (scores.max() ?? 0) / full) }
             some.append(one)
         }
-        let best = some.filter { Web.good($0.site) && rank($0) > 0.4 }
-        // For news, with enough well-known sites, the others are left out.
-        if recent != nil, Set(best.map(\.url)).count >= 3 { some = best }
-        var links = Set(pages.map(\.url)), titles = Set(pages.map(\.title.plain)), sites: [String: Int] = [:], out: [Page] = []
-        for p in some.sorted(by: { rank($0) > rank($1) }) where out.count < most {
-            guard sites[p.site, default: 0] < 2, !p.text.isEmpty, links.insert(p.url).inserted, titles.insert(p.title.plain).inserted else {
-                continue
+        var titles = Set(pages.map(\.title.plain)), sites: [String: Int] = [:], out: [Page] = []
+        for p in pages where p.part == part { sites[p.site, default: 0] += 1 }
+        let best = some.sorted { rank($0) > rank($1) }
+        // Each site once. Twice only when there are not enough sites.
+        for most2 in [1, 2] {
+            for p in best where out.count < most {
+                guard sites[p.site, default: 0] < most2, !p.text.isEmpty, !out.contains(where: { $0.url == p.url }),
+                    !titles.contains(p.title.plain)
+                else { continue }
+                // An overview needs different stories, not one story from five sites.
+                let title = Match.words(p.title)
+                if apart,
+                    (pages + out).contains(where: {
+                        let other = Match.words($0.title); return max(Match.share(title, other), Match.share(other, title)) > 0.6
+                    })
+                {
+                    continue
+                }
+                titles.insert(p.title.plain); sites[p.site, default: 0] += 1
+                var one = p; one.n = pages.count + 1; pages.append(one); out.append(one)
             }
-            // A report needs different stories, not one story from five sites.
-            let title = Match.words(p.title)
-            if apart,
-                pages.contains(where: {
-                    let other = Match.words($0.title); return max(Match.share(title, other), Match.share(other, title)) > 0.6
-                })
-            {
-                continue
-            }
-            sites[p.site, default: 0] += 1
-            var one = p; one.n = pages.count + 1; pages.append(one); out.append(one)
         }
         return out
     }
@@ -138,20 +194,35 @@ extension Flow {
         f.dateFormat = "d MMMM yyyy"; return f
     }
     static let day = dayFormat("en_GB"), arabicDay = dayFormat("ar_SA@numbers=latn;calendar=gregorian")
-    func listing(_ some: [Page]) -> String {
-        some.map { "[\($0.n)] \($0.title)" + (file == nil ? "\n(\($0.site), \(age($0.date)))" : "") + "\n\(told($0))" }.joined(
-            separator: "\n\n")
-    }
 
+    private static let score = try! NSRegularExpression(
+        pattern: "((?:[A-Z][\\p{L}.'-]+ ){1,3}|[\\p{Arabic}]+ )([0-9]{1,2}) ?[-–:] ?([0-9]{1,2})((?: [A-Z][\\p{L}.'-]+){1,3}| [\\p{Arabic}]+)")
+    /// A small model takes "Argentina 1-2 Saudi Arabia" for a win of Argentina. So code writes "Saudi Arabia beat Argentina 2-1", when the question is about both teams.
+    func won(_ text: String) -> String {
+        let all = text as NSString
+        var out = all
+        for m in Self.score.matches(in: text, range: NSRange(location: 0, length: all.length)).reversed() {
+            func known(_ w: Substring) -> Bool { !Match.words(String(w)).isDisjoint(with: wanted) }
+            // "Saudi Arabia Group C": only the words of the name.
+            let a = all.substring(with: m.range(at: 1)).split(separator: " ").reversed().prefix(while: known).reversed().joined(separator: " "),
+                b = all.substring(with: m.range(at: 4)).split(separator: " ").prefix(while: known).joined(separator: " ")
+            guard let x = Int(all.substring(with: m.range(at: 2))), let y = Int(all.substring(with: m.range(at: 3))), !a.isEmpty, !b.isEmpty else { continue }
+            let start = m.range(at: 2).location - 1 - (a as NSString).length, end = m.range(at: 4).location + 1 + (b as NSString).length,
+                (up, down) = x > y ? (a, b) : (b, a), goals = "\(max(x, y))-\(min(x, y))"
+            let line = a.isArabic ? x == y ? "تعادل \(a) و\(b) \(goals)" : "فوز \(up) على \(down) \(goals)" : x == y ? "\(a) and \(b) drew \(goals)" : "\(up) beat \(down) \(goals)"
+            out = out.replacingCharacters(in: NSRange(location: start, length: end - start), with: line) as NSString
+        }
+        return out as String
+    }
     /// The text of a news page, with the date beside each day it names: "Saturday" says little without one. The page itself, and the exact lines, stay as they are.
     func told(_ p: Page) -> String {
-        guard recent != nil, let day = Web.days.date(from: p.date) else { return p.text }
+        guard recent != nil, let day = Web.days.date(from: p.date) else { return won(p.text) }
         let names = [
             ["Sunday", "الأحد"], ["Monday", "الاثنين", "الإثنين"], ["Tuesday", "الثلاثاء"], ["Wednesday", "الأربعاء"],
             ["Thursday", "الخميس"], ["Friday", "الجمعة"], ["Saturday", "السبت"]
         ]
         let week = Calendar(identifier: .gregorian)
-        var text = p.text
+        var text = won(p.text)
         for (i, some) in names.enumerated() {
             let back = (week.component(.weekday, from: day) - 1 - i + 7) % 7, date = week.date(byAdding: .day, value: -back, to: day)!
             for name in some {
@@ -163,52 +234,5 @@ extension Flow {
             }
         }
         return text
-    }
-    /// The searches for one question.
-    func find(_ way: Route) async throws -> [Page] {
-        var jobs: [(String, Int?)]
-        let mine = way.searches.first ?? question, other = way.searches.last ?? question
-        if let recent {
-            jobs = [(mine, recent)]; if other != mine { jobs.append((other, recent)) }
-        } else if claim {  // it is often about something that just happened
-            jobs = [(mine, Web.year), (mine, 30)]
-            // "Is she dead?" What she did this week tells more than any page about her death.
-            let name = mine.replacingOccurrences(
-                of: Self.dead + "|\\b(news|hoax|rumou?rs?|false|confirmed|اخبار|أخبار|خبر|شائعة|اشاعة|حقيقة)\\b", with: " ",
-                options: [.regularExpression, .caseInsensitive]
-            ).split(separator: " ").joined(separator: " ")
-            if name != mine, name.count > 2, Self.dies(mine), Self.dies(question) {
-                jobs[1] = (name, 7); death = true; who = Match.words(name).filter { Int($0) == nil }
-            }
-        } else {
-            jobs = [(question.count < 200 ? question : mine, Web.year)]
-            if coming {  // the newest pages, and pages about this month
-                let month = DateFormatter(); month.locale = Locale(identifier: "en_US_POSIX"); month.dateFormat = "MMMM yyyy"
-                jobs.append((mine, 30))
-                jobs.append(("\(way.searches.first { !$0.isArabic } ?? question) next date \(month.string(from: Date()))", Web.year))
-            } else if lately {
-                jobs.append((mine, 30))
-            }
-            // The second search is in English, where most pages are. In Arabic for an English question about an Arab place.
-            else if let second = way.searches.first(where: { $0.isArabic == (!arabic && Request(question + " " + mine).local) }) {
-                jobs.append((second, Web.year))
-            }
-        }
-        // The free sources cost nothing, and news needs both languages. Any other question starts with one search.
-        if jobs.count > 1, key != nil, recent != 7, !claim, !coming { spare = Array(jobs.dropFirst()); jobs = [jobs[0]] }
-        var found = try await look(jobs, most: Self.few, words: Self.share)
-        // "Did it happen today?" also needs the last time it happened.
-        if recent == 3, !found.isEmpty {
-            found = Array(found.prefix(Self.few - 1))
-            found += (try? await look([(mine, 180)], most: 2, words: Self.share, fresh: false)) ?? []
-        }
-        if found.isEmpty {
-            found = try await look([(question.count < 200 ? question : mine, nil)], most: Self.few, words: Self.share)
-        } else if found.count < 3 {
-            found +=
-                (try? await look([(question.count < 200 ? question : mine, nil)], most: Self.few - found.count, words: Self.share)) ?? []
-            try Task.checkCancellation()
-        }
-        return found
     }
 }

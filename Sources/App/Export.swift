@@ -20,12 +20,17 @@ import UniformTypeIdentifiers
     private static func line(_ s: Source, _ l: Lang) -> String {
         [s.title[l], s.place[l], Say.day(s.date)[l]].filter { !$0.isEmpty }.joined(separator: l == .ar ? "، " : ", ")
     }
+    /// A fact, and the number of its source.
+    private static func line(_ p: Point, _ l: Lang) -> String { p.text[l] + (p.from > 0 ? " [\(p.from)]" : "") }
     /// For pasting in a message: the answer, the facts, and links to the sources.
     static func text(_ r: Report, _ l: Lang) -> String {
         var all = [r.ask.text]
         if !r.verdict[l].isEmpty { all.append(r.verdict[l]) }
         all.append(r.summary[l])
-        if !r.points.isEmpty { all.append(r.points.map { "• \($0.text[l]) [\($0.from)]" }.joined(separator: "\n")) }
+        for group in Parts(r: r).groups {
+            let title = group.title.map { (group.tone.map { Say.verdict($0)[l] + ": " } ?? "") + $0 + "\n" } ?? ""
+            all.append(title + group.points.map { "• " + line($0, l) }.joined(separator: "\n"))
+        }
         if !r.sources.isEmpty {
             all.append(
                 r.sources.enumerated().map { i, s in "[\(i + 1)] \(s.place[l]): \(s.url?.hasPrefix("http") == true ? s.url! : s.title[l])" }
@@ -64,7 +69,7 @@ import UniformTypeIdentifiers
                 ))
         }
         for group in parts.groups {
-            if let name = group.title { blocks.append((title(Two(name)), 10)) }
+            if let name = group.title { blocks.append((AnyView(parts.heading(name, group.tone).padding(.top, 14)), 10)) }
             for p in group.points {
                 blocks.append(
                     (
@@ -73,7 +78,7 @@ import UniformTypeIdentifiers
                                 Rule()
                                 HStack(spacing: 18) {
                                     Words(p.text, size: 16).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
-                                    number(p.from)
+                                    if p.from > 0 { number(p.from) }
                                 }.padding(.vertical, 12)
                             }), 0
                     ))
@@ -152,7 +157,8 @@ import UniformTypeIdentifiers
         if !r.verdict[l].isEmpty { add(r.verdict[l], 22, bold: true, color: NSColor(r.judged ? r.tone.slab : .brand), after: 12) }
         add(r.summary[l], 12, after: 14)
         for group in Parts(r: r).groups {
-            if let title = group.title { add(title, 13, bold: true) }; for p in group.points { add("• \(p.text[l]) [\(p.from)]", 11) }
+            if let title = group.title { add((group.tone.map { Say.verdict($0)[l] + ": " } ?? "") + title, 13, bold: true) }
+            for p in group.points { add("• " + line(p, l), 11) }
         }
         if !r.sources.isEmpty { add(Two("Sources", "المصادر")[l], 13, bold: true) }
         for (i, s) in r.sources.enumerated() {

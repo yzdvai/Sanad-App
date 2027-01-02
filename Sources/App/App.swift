@@ -4,7 +4,18 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationDidFinishLaunching(_ notification: Notification) { NSApp.setActivationPolicy(.regular); NSApp.activate() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular); NSApp.activate(); NSApp.servicesProvider = self
+    }
+    /// What to do with words from another app. The window says so when it is there.
+    var take: ((String) -> Void)? { didSet { if let waiting { take?(waiting); self.waiting = nil } } }
+    private var waiting: String?
+    /// "Ask Sanad" in the Services menu of any app: the selected words land in the box.
+    @objc func askSanad(_ board: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        guard let words = board.string(forType: .string), !words.isEmpty else { return }
+        if let take { take(words) } else { waiting = words }
+        NSApp.activate(ignoringOtherApps: true); NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+    }
 }
 
 struct SanadApp: App {
@@ -17,7 +28,7 @@ struct SanadApp: App {
     private var shown: Report? { if case .answer(let id) = store.screen { store.report(id) } else { nil } }
     var body: some Scene {
         Window("Sanad", id: "main") {
-            Root().environment(store).frame(minWidth: 780, minHeight: 600)
+            Root().environment(store).frame(minWidth: 780, minHeight: 600).onAppear { delegate.take = { store.take($0) } }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.close() }
         }
         .windowStyle(.hiddenTitleBar).defaultSize(width: 1040, height: 740).windowResizability(.contentMinSize)
@@ -85,7 +96,7 @@ struct Root: View {
         } isTargeted: {
             over = $0
         }
-        .task { await store.open() }
+        .onAppear { store.look() }
         .onAppear { DispatchQueue.main.async(execute: fit) }
         .background {
             Button("") {
@@ -131,7 +142,7 @@ struct Root: View {
                 Spacer()
                 Toggle(isOn: $store.technical) { Words(Two("Technical", "تقني"), size: 14, weight: .medium) }.toggleStyle(Switch())
                     .fixedSize().padding(.trailing, 6).help(
-                        Two("Choose the workflow and the model, and see every step", "اختر طريقة العمل والنموذج، وشاهد كل خطوة")[store.lang]
+                        Two("See every step and its time", "شاهد كل خطوة ووقتها")[store.lang]
                     )
                 tab("clock.arrow.circlepath", Two("History", "السجل"), .history)
                 tab("gearshape.fill", Two("Settings", "الإعدادات"), .settings)

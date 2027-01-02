@@ -15,6 +15,10 @@ struct Paper: Equatable, Sendable {
     func link(_ page: Int?) -> String { url.absoluteString + (page.map { "#page=\($0)" } ?? "") }
     static func == (a: Paper, b: Paper) -> Bool { a.url == b.url }
 
+    /// A text in pieces, as the reader takes it.
+    static func pieces(_ text: String, page: Int? = nil) -> [Piece] {
+        Match.pieces(text, 70).map { Piece(page: page, text: $0, words: $0.split(whereSeparator: \.isWhitespace).count) }
+    }
     /// The words of a saved web page. Only its text is read, so nothing in it is loaded from the internet.
     static func page(_ html: String) -> String {
         let body = html.replacingOccurrences(
@@ -84,9 +88,7 @@ struct Paper: Equatable, Sendable {
                         parts.append((nil, text))
                     }
                 }
-                let pieces = parts.flatMap { page, text in
-                    Match.pieces(text, 70).map { Piece(page: page, text: $0, words: $0.split(whereSeparator: \.isWhitespace).count) }
-                }
+                let pieces = parts.flatMap { Paper.pieces($1, page: $0) }
                 guard pieces.contains(where: { $0.words > 2 }) else { throw Bad.empty }
                 return Paper(name: url.lastPathComponent, url: url, pieces: pieces)
             }.value
