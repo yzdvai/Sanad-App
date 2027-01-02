@@ -5,7 +5,7 @@ extension Flow {
     /// What a page says to a claim, or to a question that yes or no answers.
     enum Stand: String { case yes, no, none = "unclear" }
     /// What one page says. `answer` is only the name, the number or the date that was asked for.
-    struct Note { let n: Int, part: Int, text: String, answer: String, stand: Stand }
+    struct Note { let n: Int, part: Int, text: String, answer: String; var stand: Stand }
     /// A claim, or a question that yes or no answers: each page is on one side, and code counts them.
     var sided: Bool { claim || yes && file == nil }
     /// How many pages are read in the first round, and how many words of each.
@@ -38,6 +38,7 @@ extension Flow {
                 }
             }
             live.ready = !notes.isEmpty
+            notes = try await weigh(notes)
             if settled(notes, parts.count) || late || round == 4 || file != nil && rest.isEmpty { break }
             if file != nil { continue }
             // The last try must bring something, or the answer will not get better. And sites that don't agree after two rounds won't after four.
@@ -55,6 +56,7 @@ extension Flow {
         var a = draft.found ? answer(.fact, draft) : nothing(draft)
         if file == nil {
             a.read = pages.count
+            a.against = sided ? min(sites(notes, .yes).count, sites(notes, .no).count) : 0
             a.agree = sided ? max(sites(notes, .yes).count, sites(notes, .no).count) : parts.count > 1 ? 0 : camps(notes).first?.sites.count ?? 0
         }
         return a
@@ -112,6 +114,8 @@ extension Flow {
         if let day = Self.day(said, on: p.date, ahead: coming).flatMap(Web.days.date) { said = (arabic ? Self.arabicDay : Self.day).string(from: day) }
         if !said.isEmpty, !holds(said, p).isEmpty || Self.weekday(said) { said = "" }
         if let fact = good.first, stand != .none, !full.isEmpty, case let second = try await twice(fact.text, full, meter), second != .none { stand = second }
+        // "The longest driverless metro" does not say that it is the longest metro.
+        if stand == .yes, self.asks(Self.most), let fact = good.first, narrows(fact.text) { stand = .none }
         if let i = live.looks.firstIndex(where: { $0.id == p.n }) {
             live.looks[i].done = true; live.looks[i].says = good.first.map { said.isEmpty ? $0.text : said }
         }
@@ -146,6 +150,31 @@ extension Flow {
 
     // MARK: Comparing
 
+    /// Some say yes and some say no. Each page on the smaller side is put beside the best line of the larger side: when both can be true, they don't disagree, and its vote is taken back.
+    func weigh(_ notes: [Note]) async throws -> [Note] {
+        let yes = sites(notes, .yes), no = sites(notes, .no), most: Stand = yes.count >= no.count ? .yes : .no
+        let few = notes.indices.filter { notes[$0].stand != .none && notes[$0].stand != most && !weighed.contains(notes[$0].n) }
+        guard sided, !live.enough, !yes.isEmpty, !no.isEmpty, !few.isEmpty, let best = choose(notes.filter { $0.stand == most }, 1).first else { return notes }
+        return try await turn("compare", Two("Comparing the sources", "يقارن المصادر")) { meter in
+            var out = notes
+            try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
+                for i in few {
+                    group.addTask { @MainActor in
+                        let a = try await self.fill(
+                            """
+                            You compare two sentences from two news pages about the same subject.
+                            why: what both say, in 3 to 15 words. In a score, the side with more goals won.
+                            they: "agree" if both can be true at the same time. "contradict" if one of them must be wrong.
+                            """, "1: \(best.text)\n\n2: \(notes[i].text)", [("why", Form.text(130)), ("they", Form.one(["agree", "contradict"]))], 90, meter)
+                        return (i, a["they"] as? String == "agree")
+                    }
+                }
+                for try await (i, same) in group { if same { out[i].stand = .none } else { self.weighed.insert(notes[i].n) } }
+            }
+            let left = few.filter { out[$0].stand != .none }.count
+            return (out, left == 0 ? Two("No real disagreement", "لا خلاف حقيقي") : Two("\(left) disagree", "\(left) تخالف البقية"))
+        }
+    }
     struct Camp { var answer: String, notes: [Note], sites: Set<String>, newest: String }
     /// The notes of one part, in groups that say the same. The group with the most sites comes first, then the one with the newest page.
     func camps(_ notes: [Note]) -> [Camp] {
@@ -198,6 +227,7 @@ extension Flow {
             let yes = sites(notes, .yes), no = sites(notes, .no)
             if death { return no.count > 0 || yes.count > 1 }
             return min(yes.count, no.count) == 0 && (max(yes.count, no.count) > 1 || (yes.union(no)).contains(where: Web.official))
+                || max(yes.count, no.count) >= 3 * max(1, min(yes.count, no.count)) && max(yes.count, no.count) > 2
                 || no.contains(where: Web.checks) && yes.isEmpty
         }
         return (0..<parts).allSatisfy { part in
@@ -252,7 +282,7 @@ extension Flow {
                 let yes = best(mine.filter { $0.stand == .yes }), no = best(mine.filter { $0.stand == .no }), none = best(mine.filter { $0.stand == .none })
                 // When the sides are clear, the lines that settle nothing only confuse.
                 let clear = judge(mine) != .mixed
-                add(no.count >= yes.count ? no : yes, 3); add(no.count >= yes.count ? yes : no, clear ? 1 : 2)
+                add(no.count >= yes.count ? no : yes, 3); add(no.count >= yes.count ? yes : no, clear ? 0 : 2)
                 add(none, yes.isEmpty && no.isEmpty ? 4 : clear ? 0 : 1)
             } else {
                 let all = camps(mine), rest = mine.filter(\.answer.isEmpty)

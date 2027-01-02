@@ -112,7 +112,8 @@ struct AnswerView: View {
         if let read = report.read {
             let n = Say.pages(read), file = report.file != nil ? Two("The news in your file, checked on the web. ", "خبر ملفك بعد البحث عنه في الويب. ") : Two("")
             guard let agree = report.agree else { return Two("\(file.en)Sanad read \(n.en).", "\(file.ar)قرأ سند \(n.ar).") }
-            return Two("\(file.en)Sanad read \(n.en). \(agree) sites agree.", "\(file.ar)قرأ سند \(n.ar)، واتفق \(agree == 2 ? "موقعان" : "\(agree) مواقع").")
+            let not = Report.opposite(report.against ?? 0)
+            return Two("\(file.en)Sanad read \(n.en). \(agree) sites agree.\(not.en)", "\(file.ar)قرأ سند \(n.ar)، واتفق \(agree == 2 ? "موقعان" : "\(agree) مواقع").\(not.ar)")
         }
         if report.file != nil { return checked ? Two("The news in your file, checked on the web.", "خبر ملفك بعد البحث عنه في الويب.") : Two("Answered from your file, on this Mac.", "أُجيب من ملفك، على هذا الجهاز.") }
         return nil

@@ -258,7 +258,7 @@ import SwiftUI
                 points: done.points, sources: done.sources, topic: "general")
             r.lang = (done.head.isEmpty ? done.summary : done.head).mostlyArabic ? "ar" : "en"
             r.kind = done.way == .report ? "news" : "question"; r.limited = done.limited ? true : nil; r.file = file?.name
-            r.read = done.read > 0 ? done.read : nil; r.agree = done.agree > 1 ? done.agree : nil; r.parent = after?.id
+            r.read = done.read > 0 ? done.read : nil; r.agree = done.agree > 1 ? done.agree : nil; r.against = done.against > 0 ? done.against : nil; r.parent = after?.id
             if let file { kept[r.id] = file }
             change { [r] in $0.reports.insert(r, at: 0) }
             text = ""; self.file = nil

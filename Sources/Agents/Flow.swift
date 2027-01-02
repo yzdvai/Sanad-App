@@ -43,8 +43,8 @@ enum Steps {
 /// What a run gives back.
 struct Answer {
     var way: Way, head: String, tone: Tone, summary: String, points: [Point], sources: [Source], limited = false
-    /// How many pages were read, and how many sites agree.
-    var read = 0, agree = 0
+    /// How many pages were read, and how many sites agree, and how many say the opposite.
+    var read = 0, agree = 0, against = 0
 }
 
 @MainActor final class Flow {
@@ -61,6 +61,8 @@ struct Answer {
     var pages: [Page] = [], pool: [Page] = []
     var wanted: Set<String> = [], who: Set<String> = [], recent: Int?, meant = "", stated = "", claim = false, heard = false, yes = false, happened = false,
         lately = false, death = false, event = false, coming = false, limited = false, spent = false
+    /// The pages that really disagree with the others.
+    var weighed: Set<Int> = []
     /// The searches so far, so none is done twice.
     var asked: [String] = []
 

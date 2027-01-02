@@ -15,7 +15,7 @@ extension Flow {
         weather_days: how many days from today the forecast is for. Today is 0, tomorrow is 1.
         search_english: what to type in a search engine to find the answer, in English, 3 to 8 words. Fix spelling mistakes. If they ask about the last, the latest or the current one, add the year.
         search_arabic: the same in Arabic.
-        statement: only if yes or no answers the request: what "yes" would mean, as a full sentence in the language of the request. For "Did it rain in Taif?" it is "It rained in Taif." Otherwise an empty text.
+        statement: only if yes or no answers the request: the same words as a statement, without answering it. "Did it rain in Taif?" becomes "It rained in Taif." Never add "not". Otherwise an empty text.
         parts: most requests ask one thing, and then this list is empty. Only if the request asks two or three different things, like "when did it open and what does it cost", write each as its own full question.
         """
     static let fields = [
@@ -43,13 +43,15 @@ extension Flow {
         r.way = aim == .sum || aim == .auto && (words.report || kind == "report" && !words.asks && !words.small) ? .report : .fact
         r.claim = r.way == .fact && (heard || words.checks || kind == "claim" && !words.asks && !unsure)
         yes = words.yes; happened = words.happened; claim = r.claim
-        if yes, !claim, case let said = clean(a["statement"]), said.count > 8, said.mostlyArabic == arabic, !said.contains("?"), !said.contains("؟") { stated = said }
+        if yes, !claim { stated = Request.stated(question, clean(a["statement"])) }
         let time = a["time"] as? String ?? "any"
         // "The last final" is not news. A question is about the last days only when its words say so; otherwise the second search looks at the last month.
         recent = words.now ? 3 : words.week || r.way == .report && ["today", "week"].contains(time) ? 7 : nil
         // Who holds a post changes, and old pages without a date still name the one before.
         lately = recent == nil && (["today", "week"].contains(time) || asksWho && r.way == .fact)
-        if words.weather, let p = (a["weather_place"] as? String)?.trimmingCharacters(in: .whitespaces), p.count > 1 {
+        // A small model can leave the city out, so the words "in Jeddah" are enough.
+        if words.weather, let p = [(a["weather_place"] as? String)?.trimmingCharacters(in: .whitespaces), words.ahead ? Request.city(question) : nil]
+            .compactMap({ $0 }).first(where: { $0.count > 1 }) {
             r.place = p
             r.ahead = max(
                 (a["weather_days"] as? NSNumber)?.intValue ?? 0,
@@ -102,6 +104,16 @@ struct Request {
         t = t.trimmingCharacters(in: CharacterSet(charactersIn: " .,،!-\n"))
         // "Is the metro open, is that true?" is a question already.
         return t.split(separator: " ").count > 1 && !Request(t).asks ? t.prefix(1).uppercased() + t.dropFirst() : nil
+    }
+    /// A yes or no question as a statement. In Arabic it is the same words without "هل". In English the model writes it, and a "not" that the question does not have is thrown away.
+    static func stated(_ s: String, _ told: String) -> String {
+        let plain = s.trimmingCharacters(in: CharacterSet(charactersIn: " ?؟\n"))
+        if s.mostlyArabic {
+            return plain.replacingOccurrences(of: "^(هل|أ?صحيح)\\s+((صحيح|حقا|حقًا|فعلا|فعلًا)\\s+)?([أا]ن(ه)?\\s+)?", with: "", options: .regularExpression)
+        }
+        func not(_ t: String) -> Bool { t.range(of: "\\b(not|never|no)\\b|n['’]t\\b", options: [.regularExpression, .caseInsensitive]) != nil }
+        let good = told.count > 8 && !told.contains("?") && not(told) == not(s) && Match.missing(told, in: s).count < 2 && Match.missing(s, in: told).count < 2
+        return good ? told : plain + "? Yes."
     }
     /// Two questions in one, where the words show it. The second one keeps the first beside it, because "it" means something there.
     static func two(_ s: String) -> [String]? {
@@ -217,6 +229,20 @@ struct Request {
             "weather", " rain", "forecast", "thunder", " storm", "temperature", "umbrella", "طقس", "مطر", "امطار", "حراره", " الجو ", "رعد", "عواصف"
         ]) && !has(["yesterday", " last ", "امس", "الماضي", "dust", "wind", "humid", "غبار", "رياح", "رطوبه"])
     }
+    /// Weather that is still to come, not the flood of 2009.
+    var ahead: Bool {
+        has([" will ", "forecast", "weather", "tomorrow", " today", "tonight", "week", "طقس", "ستمطر", "بتمطر", "توقعات", "غدا", "بكره", "اليوم", "اسبوع", " الجو "])
+            && !["did", "was", "were"].contains(first) && text.range(of: "[0-9]{4}", options: .regularExpression) == nil
+    }
+    /// The city after "in".
+    static func city(_ s: String) -> String? {
+        for find in ["\\bin (?:[A-Z][\\p{L}'-]+ ?){1,3}", "(?:^| )في (?!هذا|الايام|الأيام|الاسبوع|الأسبوع)[\\p{Arabic}]{3,}"] {
+            guard let r = s.range(of: find, options: .regularExpression) else { continue }
+            let hit = s[r].trimmingCharacters(in: .whitespaces)
+            return String(hit.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: " ?؟.،,"))
+        }
+        return nil
+    }
     var now: Bool { has([" today", "tonight", "right now", "breaking", "اليوم", "الليله", " الان "]) && !has(["اليوم الوطني"]) }
     var week: Bool {
         has([
@@ -242,7 +268,7 @@ struct Request {
             ].contains(first)
             && text.range(
                 of:
-                    "\\b(is|are|was|were|has|have|had|will|can|cannot|can't|does|doesn't|did|didn't|won|beat|lost|left|became|made|gave|took|died|bans?|wins?|hosts?|joins?|cancels?|closes?|opens?|withdraws?|withdrew|[a-z]{3,}ed)\\b",
+                    "\\b(is|are|was|were|has|have|had|will|can|cannot|can't|does|doesn't|did|didn't|won|beat|lost|left|became|made|gave|took|died|bans?|wins?|hosts?|joins?|cancels?|closes?|opens?|withdraws?|withdrew|runs?|works?|costs|cures?|causes?|lives?|owns?|makes|gives|plays|pays|needs|stops|starts|gets|goes|comes|sells|says|allows?|uses|contains?|belongs?|[a-z]{3,}ed)\\b",
                 options: .regularExpression) != nil
     }
 }

@@ -197,22 +197,22 @@ extension Flow {
 
     private static let score = try! NSRegularExpression(
         pattern: "((?:[A-Z][\\p{L}.'-]+ ){1,3}|[\\p{Arabic}]+ )([0-9]{1,2}) ?[-–:] ?([0-9]{1,2})((?: [A-Z][\\p{L}.'-]+){1,3}| [\\p{Arabic}]+)")
-    /// A small model takes "Argentina 1-2 Saudi Arabia" for a win of Argentina. So code writes the winner beside the score, when the question is about both teams.
+    /// A small model takes "Argentina 1-2 Saudi Arabia" for a win of Argentina. So code writes "Saudi Arabia beat Argentina 2-1", when the question is about both teams.
     func won(_ text: String) -> String {
         let all = text as NSString
-        var out = text
+        var out = all
         for m in Self.score.matches(in: text, range: NSRange(location: 0, length: all.length)).reversed() {
             func known(_ w: Substring) -> Bool { !Match.words(String(w)).isDisjoint(with: wanted) }
             // "Saudi Arabia Group C": only the words of the name.
             let a = all.substring(with: m.range(at: 1)).split(separator: " ").reversed().prefix(while: known).reversed().joined(separator: " "),
                 b = all.substring(with: m.range(at: 4)).split(separator: " ").prefix(while: known).joined(separator: " ")
-            guard let x = Int(all.substring(with: m.range(at: 2))), let y = Int(all.substring(with: m.range(at: 3))), !a.isEmpty, !b.isEmpty,
-                let range = Range(m.range, in: out)
-            else { continue }
-            let arabic = a.isArabic, name = x > y ? a : b
-            out.replaceSubrange(range, with: "\(out[range]) (\(x == y ? arabic ? "تعادل" : "a draw" : arabic ? "الفائز: \(name)" : "\(name) won"))")
+            guard let x = Int(all.substring(with: m.range(at: 2))), let y = Int(all.substring(with: m.range(at: 3))), !a.isEmpty, !b.isEmpty else { continue }
+            let start = m.range(at: 2).location - 1 - (a as NSString).length, end = m.range(at: 4).location + 1 + (b as NSString).length,
+                (up, down) = x > y ? (a, b) : (b, a), goals = "\(max(x, y))-\(min(x, y))"
+            let line = a.isArabic ? x == y ? "تعادل \(a) و\(b) \(goals)" : "فوز \(up) على \(down) \(goals)" : x == y ? "\(a) and \(b) drew \(goals)" : "\(up) beat \(down) \(goals)"
+            out = out.replacingCharacters(in: NSRange(location: start, length: end - start), with: line) as NSString
         }
-        return out
+        return out as String
     }
     /// The text of a news page, with the date beside each day it names: "Saturday" says little without one. The page itself, and the exact lines, stay as they are.
     func told(_ p: Page) -> String {

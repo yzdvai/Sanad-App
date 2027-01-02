@@ -117,15 +117,15 @@ extension Flow {
     func dated(_ f: Fact) -> String {
         let p = pages[f.n - 1]
         guard file == nil, recent == nil, Self.dates(f.text).isEmpty, let day = Web.days.date(from: p.date),
-            Date().timeIntervalSince(day) > 3 * 86400,
-            f.text.range(of: Self.loose, options: [.regularExpression, .caseInsensitive]) != nil,
-            f.text.range(of: "اليوم الوطني|\\b[a-z]+ today magazine", options: [.regularExpression, .caseInsensitive]) == nil
+            Date().timeIntervalSince(day) > 3 * 86400
         else { return f.text }
-        // "On Sunday, 21 May", from a page of 1 June: only the year is missing.
+        func has(_ words: String) -> Bool { f.text.range(of: words, options: [.regularExpression, .caseInsensitive]) != nil }
+        // "On Sunday, 21 May", from a page of 1 June 2023: only the year is missing. "Every year on 11 March" needs none.
         if let told = Day.read(f.text).days.first(where: { $0.m != nil && $0.d != nil }) {
-            guard told.y == nil, !told.hijri, let year = Int(p.date.prefix(4)), String(format: "%02d-%02d", told.m!, told.d!) <= p.date.suffix(5) else { return f.text }
+            guard told.y == nil, !has("\\b(every|each) year|annual|yearly|كل (عام|سنة)|سنوي"), !told.hijri, let year = Int(p.date.prefix(4)), String(format: "%02d-%02d", told.m!, told.d!) <= p.date.suffix(5) else { return f.text }
             return Self.withYear(f.text, year)
         }
+        guard has(Self.loose), !has("اليوم الوطني|\\b[a-z]+ today magazine") else { return f.text }
         let date = (f.text.mostlyArabic ? Self.arabicDay : Self.day).string(from: day), end = f.text.hasSuffix(".") ? "." : ""
         return (end.isEmpty ? f.text : String(f.text.dropLast())) + " (\(date))" + end
     }
@@ -166,7 +166,8 @@ extension Flow {
         let all = text as NSString, found = try! NSRegularExpression(pattern: find).matches(in: text, range: NSRange(location: 0, length: all.length))
             .filter { Day.read(all.substring(with: $0.range)).days.contains { $0.m != nil && $0.d != nil } }
         guard found.count == 1 else { return text }
-        return all.replacingCharacters(in: found[0].range, with: all.substring(with: found[0].range) + " \(year)")
+        let date = all.substring(with: found[0].range)
+        return all.replacingCharacters(in: found[0].range, with: "\(date)\(date.first?.isLetter == true ? "," : "") \(year)")
     }
     /// Days without a year, like "2 March" and "٢ مارس": 3-2.
     static func monthDays(_ text: String) -> Set<String> {
@@ -320,7 +321,9 @@ extension Flow {
         if why.hasPrefix("most sites"), why.contains("full date") {
             // The short date is right too.
         } else if why.hasPrefix("most sites"), let most {
-            d.head = Match.cut(most.notes[0].text, 16)
+            // The short answer itself, in the reader's language.
+            let same = most.notes.filter { $0.answer.mostlyArabic == arabic || !$0.answer.contains(where: \.isLetter) }
+            if let one = same.max(by: { $0.answer.count < $1.answer.count }) { d.head = one.answer.prefix(1).uppercased() + one.answer.dropFirst() }
         } else if why.hasPrefix("no source says this about") {
             d.found = false
         } else if why.hasPrefix("no source names the day") {

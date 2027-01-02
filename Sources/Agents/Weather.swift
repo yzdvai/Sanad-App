@@ -102,7 +102,7 @@ struct Forecast {
         let low = some.map(\.low).min() ?? 0, high = some.map(\.high).max() ?? 0, wet = all.filter { !days[$0]!.wet.isEmpty || !days[$0]!.thunder.isEmpty },
             heat = warm(Day(low: low, high: high), arabic)
         let sky = wet.isEmpty ? (arabic ? "بلا أمطار" : "no rain") : week ? (arabic ? "مع أمطار \(list(wet))" : "with rain \(list(wet))") : arabic ? "مع أمطار متوقعة" : "with some rain"
-        return (arabic ? "\(heat) في \(place) \(when)، \(sky)" : "\(heat) in \(place) \(when), \(sky)", .none, lines)
+        return (arabic ? "\(heat) في \(place) \(when)، \(sky)" : "\(heat) in \(place) \(when), \(sky)", .yes, lines)
     }
 }
 

@@ -69,7 +69,7 @@ extension Flow {
                 var seen = Set<Int>()
                 let chosen = here.flatMap { part in (a[Self.key(part)] as? [NSNumber] ?? []).map(\.intValue).filter { (1...self.pages.count).contains($0) && seen.insert($0).inserted } }
                 d = Draft(
-                    head: Self.short(self.clean(a["main_news"])), tone: .none, summary: Self.whole(self.clean(a["summary"])),
+                    head: Self.short(self.clean(a["main_news"])), summary: Self.whole(self.clean(a["summary"])),
                     points: chosen.map { n in
                         let p = self.pages[n - 1]; return (Self.line(p), n, here.count > 1 ? Self.parts[p.part][self.arabic ? .ar : .en] : nil)
                     })

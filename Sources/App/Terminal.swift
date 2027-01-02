@@ -152,7 +152,8 @@ import Foundation
         }
         print()
         if a.way == .direct { print(dim(say("The model answered alone, without sources.", "أجاب النموذج وحده، من دون مصادر."))); return }
-        if a.agree > 1 { print(dim(say("Sanad read \(a.read) pages. \(a.agree) sites agree.", "قرأ سند \(a.read) صفحة، واتفق \(a.agree) منها."))) }
+        let not = Report.opposite(a.against)
+        if a.agree > 1 { print(dim(say("Sanad read \(a.read) pages. \(a.agree) sites agree.\(not.en)", "قرأ سند \(a.read) صفحة، واتفق \(a.agree) منها.\(not.ar)"))) }
         if a.limited {
             print(
                 dim(

@@ -126,7 +126,7 @@ import SwiftUI
                 ], [("Orange Line opens, completing the Riyadh Metro", "arabnews.com", "2025-01-05"), ("Tickets and fares", "rpt.sa", "")], read: 11,
                 agree: 4),
             make(
-                1, 1, "Today's news", .report, "Sample headline: new rules for fundraising are published", .none,
+                1, 1, "Today's news", .report, "Sample headline: new rules for fundraising are published", .yes,
                 "Sample summary. New rules for fundraising ban children in adverts, and the plan for next year's budget is out. Rain is expected in the west.",
                 [
                     ("Sample story: new rules ban children in fundraising adverts and cap the costs at 15%.", "Saudi Arabia", 1, nil),

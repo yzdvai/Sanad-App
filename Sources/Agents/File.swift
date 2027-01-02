@@ -132,6 +132,7 @@ extension Flow {
                     }
                 }
             }
+            notes = try await weigh(notes)
             let tone = judge(notes)
             if tone == .yes { good += 1 } else if tone == .no { bad += 1 }
             let proof = choose(notes, 1).filter { f in
