@@ -53,7 +53,7 @@ extension Flow {
             var a = nothing(); if claim { a.head = arabic ? "لا دليل على ذلك" : "No evidence for this"; a.tone = .mixed }; return a
         }
         let said = claim ? question : stated
-        if sided, file == nil, parts.count == 1, !said.isEmpty, judge(notes) == .yes, try await !proves(facts.map(\.text), said) {
+        if sided, file == nil, parts.count == 1, !said.isEmpty, judge(notes) == .yes, try await !proves(notes.filter { $0.stand == .yes }.map(\.text), said) {
             var a = answer(.fact, Draft(
                 head: arabic ? "لا مصدر يؤكد هذا بوضوح" : "No source clearly confirms this", tone: .mixed,
                 summary: arabic ? "هذا أقرب ما وجده سند." : "This is the closest that Sanad found.", points: facts.map { ($0.text, $0.n, nil) }))
@@ -158,7 +158,7 @@ extension Flow {
 
     // MARK: Comparing
 
-    /// The last look before Sanad says "true": the chosen lines must say the claim itself. "Ronaldo's next match is against Al Hilal" does not prove that he plays there.
+    /// The last look before Sanad says "true": one of the lines must say the claim itself. "Ronaldo's next match is against Al Hilal" does not prove that he plays there.
     func proves(_ lines: [String], _ said: String) async throws -> Bool {
         try await turn("compare", Two("Checking the proof", "يتحقق من الدليل")) { meter in
             let a = try await self.fill(
@@ -166,8 +166,8 @@ extension Flow {
                 Do the lines from the news pages prove the claim?
                 claim_says: who or what, and what about it, in 3 to 10 words.
                 lines_say: what the lines say about that same person or thing, in 3 to 15 words.
-                proof: "yes" if the lines say the same as the claim. "no" if they say something else or only something near it.
-                """, "Claim: \(Match.cut(said, 80))\n\nLines:\n" + lines.prefix(4).map { "- \($0)" }.joined(separator: "\n"),
+                proof: "yes" if one of the lines says the same as the claim. "no" if they all say something else or only something near it.
+                """, "Claim: \(Match.cut(said, 80))\n\nLines:\n" + lines.prefix(6).map { "- \(Match.cut($0, 45))" }.joined(separator: "\n"),
                 [("claim_says", Form.text(100)), ("lines_say", Form.text(150)), ("proof", Form.one(["yes", "no"]))], 130, meter)
             let good = a["proof"] as? String == "yes"
             return (good, good ? Two("The lines prove it", "الأسطر تثبته") : Two("The lines don't prove it", "الأسطر لا تثبته"))
