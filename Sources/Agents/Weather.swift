@@ -79,7 +79,7 @@ struct Forecast {
     }
     /// The answer to "how is the weather?", "will it rain tomorrow?" and "any storms this week?".
     func answer(_ asked: Request, ahead: Int, arabic: Bool) -> (head: String, tone: Tone, lines: [String]) {
-        let week = asked.has(["week", "next days", "coming days", "اسبوع", "الايام", "ايام"]), all = (week ? Array(0...max(ahead, 6)) : [ahead]).filter { days[$0] != nil }
+        let week = asked.has(["week", "next days", "coming days", "اسبوع", "الايام", "ايام"]), all = (week ? Array(0...6) : [ahead]).filter { days[$0] != nil }
         let lines = all.compactMap { line($0, arabic) }, some = all.compactMap { days[$0] }
         let storm = asked.has(["thunder", "storm", "رعد", "عواصف", "عاصف"]), rain = asked.has([" rain", "umbrella", "مطر", "امطار"])
         func named(_ n: Int) -> String {

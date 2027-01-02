@@ -70,7 +70,7 @@ flowchart LR
     K --> A[Answer with sources]
 ```
 
-Each box is one small job, so a small model can do it. Plain code, not AI, decides whether the sites agree. It knows that "24 June 2018", "٢٤ حزيران" and "10/10/1439" are one day. When some sites say yes and others say no, they are put side by side to see if they really disagree, and the answer tells you how many do. **Check** is plain code too. It looks for wrong numbers, names and dates, and sends the answer back once to be fixed.
+Each box is one small job, so a small model can do it. Plain code, not AI, decides whether the sites agree. It knows that "24 June 2018", "٢٤ حزيران" and "10/10/1439" are one day. When some sites say yes and others say no, they are put side by side to see if they really disagree, and the answer tells you how many do. Before Sanad says "true", it looks once more at whether the lines prove it. **Check** is plain code too. It looks for wrong numbers, names and dates, and sends the answer back once to be fixed.
 
 The AI model is Gemma 4 E2B. [llama.cpp](https://github.com/ggml-org/llama.cpp) runs it, in a small process that ends when it isn't needed, so its memory goes back to your Mac. The agents are in [`Sources/Agents`](Sources/Agents), one file for each step. The Mac app is in [`Sources/App`](Sources/App).
 

@@ -130,7 +130,7 @@ import Foundation
                 wrap(a.head).map { paint($0, a.tone == .no ? "1;31" : a.tone == .mixed ? "1;33" : a.tone == .yes && judged ? "1;32" : "1") }
                     .joined(separator: "\n") + "\n")
         }
-        print(wrap(a.summary).joined(separator: "\n"))
+        if !a.summary.isEmpty { print(wrap(a.summary).joined(separator: "\n")) }
         var part: String?
         for (i, p) in a.points.enumerated() {
             if p.part != part, let title = p.part {

@@ -133,7 +133,8 @@ extension Flow {
                 }
             }
             notes = try await weigh(notes)
-            let tone = judge(notes)
+            var tone = judge(notes)
+            if tone == .yes, case let lines = choose(notes.filter { $0.stand == .yes }, 1).prefix(2).map(\.text), !lines.isEmpty, try await !proves(lines, one.text) { tone = .mixed }
             if tone == .yes { good += 1 } else if tone == .no { bad += 1 }
             let proof = choose(notes, 1).filter { f in
                 let stand = notes.first { $0.n == f.n }?.stand; return tone == .yes ? stand == .yes : tone == .no ? stand == .no : true

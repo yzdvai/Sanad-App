@@ -85,7 +85,10 @@ enum Web {
         return data
     }
     static func json(_ link: String, _ query: [(String, String)]) async throws -> [String: Any] {
-        try JSONSerialization.jsonObject(with: try await get(link, query)) as? [String: Any] ?? [:]
+        let data: Data
+        // A busy site often answers the second time.
+        do { data = try await get(link, query) } catch is URLError { try await Task.sleep(for: .seconds(2)); data = try await get(link, query) }
+        return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
 
     // MARK: Web search
